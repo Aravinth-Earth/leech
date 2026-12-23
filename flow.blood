@@ -1,0 +1,166 @@
+/// A cutaway of up to three maps. Keep the 2D rectangles in disk order so
+/// selection, projection and the return to the flat map share one layout.
+namespace leech
+
+pub struct Layer {
+    root: u32
+    tiles: Vec<Cell>
+    branch: u32
+    anchor: ui.Rect
+}
+
+pub struct Flow {
+    enabled: bool = false
+    open: bool = false
+    spread: f32 = 0.0
+    turn: f32 = 0.37
+    drag: Option<(f32, f32)> = .None
+    dragged: bool = false
+    paused: bool = false
+    clock: f32 = 0.0
+    replay: bool = false
+    detail: bool = true
+    large: bool = false
+    /// An explicit breadcrumb choice must survive a refresh without tracing the largest file.
+    overview: bool = false
+    pinned: u32 = NONE
+    files: Vec<u32> = []
+    layers: Vec<Layer> = []
+}
+
+/// Only files with individual nodes can be traced. Skip entire subtrees
+/// once they cannot beat the fifth largest file. Never visit a trashed tree.
+priv fn largest_files(d: Disk, root: u32, matches: bool, large: bool) -> Vec<u32> {
+    let best: Vec<u32> = []
+    let min_bytes: u64 = if large { 1_000_000_000 } else { BIG_FILE }
+    let pending: Vec<u32> = []
+    if matches {
+        for item in d.items { if item.matched { pending.push(item.node) } }
+    } else { pending.push(root) }
+    while !pending.is_empty() {
+        let n = pending.pop() ?? NONE
+        let bytes = d.bytes(n)
+        if bytes < min_bytes || best.len() == 5 && bytes <= d.bytes(best[4]) { continue }
+        if d.is_dir(n) {
+            let child = d.nodes[n.to_u64()].first
+            while child != NONE {
+                if d.bytes(child) >= min_bytes { pending.push(child) }
+                child = d.nodes[child.to_u64()].next
+            }
+        } else {
+            best.push(n)
+            best.sort_by { (x: u32, y: u32) -> Ordering => d.bytes(y).cmp(d.bytes(x)) }
+            if best.len() > 5 { best.truncate(5) }
+        }
+    }
+    best
+}
+
+fn App.restack(mut a: App) {
+    a.flow.layers.clear()
+    if !a.flow.open && a.flow.spread == 0.0 { return }
+    let node = a.focus
+    for _ in 0..3u64 {
+        let tiles: Vec<Cell> = []
+        fill(a.disk, node, a.map_rect(), 0, NONE, a.matches_only, true, mut tiles)
+        if tiles.is_empty() { break }
+        if a.flow.overview {
+            a.flow.layers.push(Layer { root: node, tiles: move tiles, branch: NONE, anchor: ui.Rect.zero() })
+            break
+        }
+        let choice: Option<Cell> = .None
+        for c in tiles {
+            if c.depth != 0 || c.node == REST { continue }
+            if a.flow.pinned != NONE && a.disk.under(a.flow.pinned, c.top) { choice = .Some(c); break }
+            if choice.is_none() { choice = .Some(c) }
+        }
+        let .Some(c) = choice else { break }
+        a.flow.layers.push(Layer { root: node, tiles: move tiles, branch: c.top, anchor: c.rect })
+        if a.flow.pinned != NONE && !a.disk.under(a.flow.pinned, c.top) { break }
+        if c.node == node || !a.disk.is_dir(c.node) || a.matches_only && a.disk.item_at(c.node).is_some() { break }
+        node = c.node
+    }
+}
+
+fn App.refresh_flow(mut a: App) {
+    if !a.flow.open && a.flow.spread <= 0.0 { return }
+    if !a.reading {
+        a.flow.files = largest_files(a.disk, a.focus, a.matches_only, a.flow.large)
+        if !a.flow.overview && !a.flow.files.contains(a.flow.pinned) { a.flow.pinned = a.flow.files.get(0) ?? NONE }
+    }
+    a.restack()
+}
+
+fn App.step_flow(mut a: App, dt: f32) -> bool {
+    if !a.flow.open && a.flow.spread <= 0.0 && !a.flow.replay { return false }
+    if !a.flow.paused { a.flow.clock += dt }
+    let delta = dt / 0.82
+    if a.flow.open { a.flow.spread = std.num.min(1.0, a.flow.spread + delta) }
+    else {
+        a.flow.spread = std.num.max(0.0, a.flow.spread - delta)
+        if a.flow.spread == 0.0 {
+            if a.flow.replay { a.flow.replay = false; a.flow.open = true; a.flow.clock = 0.0 }
+            else { a.flow.layers.clear(); a.flow.files.clear() }
+        }
+        return true
+    }
+    !a.flow.paused || a.flow.spread < 1.0
+}
+
+@derive(Copy) struct Plane {
+    at: ui.Rect
+    skew: f32
+    slope: f32
+    lift: f32
+}
+
+fn Flow.ease(f: Flow) -> f32 { f.spread * f.spread * (3.0 - 2.0 * f.spread) }
+
+fn App.plane(a: App, i: u64) -> Plane {
+    let (w, h) = a.map_size()
+    let k = a.flow.ease()
+    let count = a.flow.layers.len().to_f32()
+    let slot = (h - 44.0) / count
+    let gutter: f32 = if w > 720.0 { 125.0 } else { 82.0 }
+    let tw = (w - gutter) * 0.81
+    let th = slot * 0.49
+    let x = gutter + (w - gutter - tw) * 0.5
+    let y = h - 16.0 - slot * (i.to_f32() + 0.5) - th * 0.5
+    let flat = a.map_rect()
+    for j in 0..i { flat = carry(a.flow.layers[j].anchor, a.map_rect(), flat) }
+    // Interpolate projected edges, not angles. A tall flat map otherwise
+    // overshoots its viewport halfway through the fold.
+    let at = between(flat, ui.Rect.new(x, y, tw, th), k)
+    Plane { at, skew: k * a.flow.turn * tw * 0.43 / at.h, slope: k * a.flow.turn * th * 1.48 / at.w, lift: k * std.num.min(13.0, slot * 0.07) }
+}
+
+/// The transform is affine. Invert it once per layer, not per cell.
+fn Plane.point(m: Plane, r: ui.Rect, full: ui.Rect) -> (f32, f32) {
+    let dx = ((r.x + r.w * 0.5) / full.w - 0.5) * m.at.w
+    let dy = ((r.y + r.h * 0.5) / full.h - 0.5) * m.at.h
+    (m.at.x + m.at.w * 0.5 + dx + dy * m.skew, m.at.y + m.at.h * 0.5 + dy - dx * m.slope - m.lift)
+}
+
+fn Plane.local(m: Plane, x: f32, y: f32, full: ui.Rect) -> (f32, f32) {
+    let dx = x - m.at.x - m.at.w * 0.5
+    let dy = y - m.at.y - m.at.h * 0.5 + m.lift
+    let det = 1.0 + m.skew * m.slope
+    ((0.5 + (dx - m.skew * dy) / det / m.at.w) * full.w, (0.5 + (dy + m.slope * dx) / det / m.at.h) * full.h)
+}
+
+fn App.flow_hit(a: App, x: f32, y: f32, open: bool) -> Option<u32> {
+    let i = a.flow.layers.len()
+    while i > 0 {
+        i -= 1
+        let (u, v) = a.plane(i).local(x, y, a.map_rect())
+        let cs: view Vec<Cell> = a.flow.layers[i].tiles
+        if hit(cs, u, v) is .Some(j) {
+            let at = j
+            if open || !a.flow.detail { while cs[at].depth > 0 { at -= 1 } }
+            while cs[at].node == REST && cs[at].up != NONE { at = cs[at].up.to_u64() }
+            if cs[at].node != REST { return .Some(cs[at].node) }
+            return .None
+        }
+    }
+    .None
+}

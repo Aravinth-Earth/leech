@@ -1,0 +1,597 @@
+/// What the window shows and how it reacts. No drawing and no disk access here.
+namespace leech
+
+pub const PANEL_W: f32 = 340.0
+pub const TOP_H: f32 = 100.0
+pub const FOOT_H: f32 = 40.0
+pub const PAD: f32 = 16.0
+
+pub const AGES: [u64; 5] = [0, 30, 90, 180, 365]
+
+/// How long a drained vessel stays on the map while its liquid runs out, in seconds.
+priv const EBB: f32 = 0.95
+
+/// While the disk is read, the map is laid out again this often, in seconds.
+priv const REFRESH: f32 = 0.16
+
+pub enum Job { Scan, Check { node: u32, path: str, online: bool }, Trash { node: u32, path: str }, Reveal { path: str } }
+pub enum Done { Checked { node: u32, review: Review }, Trashed { node: u32, problem: str } }
+
+@derive(Eq) pub enum Msg {
+    ToggleFolder(u32), ClearBulk, ReviewBulk, MoveBulk, FileLocation, ReviewList, ThreeD(bool), Replay, Pause, Detail, Large, Trace(u32), Release { x: f32, y: f32 },
+    Trees(bool), CheckTree(bool), Search(str), Size(u64), StirCategory { kind: Kind, x: f32 }, Category(Kind), ResetFilters, Layout(bool), Sort, Page(bool), Locate,
+    Hover { x: f32, y: f32 }, Leave, Press { x: f32, y: f32 }, Go(u32), Up, Age(u64), Pick(u32), Drain, Reveal, Rescan }
+
+/// The size of the whole volume and what is free on it, in bytes. Zero when unknown.
+@derive(Copy) pub struct Space { total: u64 = 0, free: u64 = 0 }
+
+/// Indexed by Kind so that a row keeps its liquid when the size order changes.
+@derive(Copy) struct Bar {
+    share: f32 = 0.0
+    contact: f32 = 0.5
+    stir: f32 = 0.0
+}
+
+pub struct App {
+    /// How to name the folder that is read, and whether it is the whole disk.
+    place: str
+    whole: bool = false
+    disk: Disk
+    review: bool = false
+    flow: Flow = Flow {}
+    bars: [Bar; 15] = [Bar {}; 15]
+    /// The disk is still being read.
+    reading: bool = false
+    stale: f32 = 0.0
+    space: Space = Space {}
+    w: f32 = 0.0
+    h: f32 = 0.0
+    /// The folder on the map, its cells, and the cells of the folder the map is coming from.
+    focus: u32 = 0
+    filters: Filters = Filters {}
+    matches_only: bool = false
+    results: Vec<u32> = []
+    oldest: bool = false
+    reviews: std.Map<u32, Review> = std.Map.new()
+    checking: Option<u32> = .None
+    page: u64 = 0
+    cells: Vec<Cell> = []
+    past: Vec<Cell> = []
+    /// Where the inner of the two folders sits on the map of the outer one.
+    gate: ui.Rect = ui.Rect.zero()
+    inward: bool = true
+    /// Goes from 0 to 1 while the map moves between the two.
+    zoom: f32 = 1.0
+    /// The cell a click would act on, and the last pointer position.
+    hover: Option<u32> = .None
+    mouse: Option<(f32, f32)> = .None
+    picked: Option<u32> = .None
+    /// The next press of the button moves the picked folder to the Trash.
+    armed: bool = false
+    bulk: Bulk = Bulk {}
+    busy: bool = false
+    note: str = ""
+    /// The large number, on its way to the true one.
+    shown: f64 = 0.0
+    drained: u64 = 0
+    /// Seconds until the map closes the gap of a drained vessel.
+    ebb: f32 = 0.0
+    /// Seconds that the scan took so far.
+    took: f32 = 0.0
+    time: f32 = 0.0
+    jobs: Vec<Job> = []
+}
+
+pub fn App.map_size(a: App) -> (f32, f32) {
+    (std.num.max(a.w - PANEL_W - PAD, 100.0), std.num.max(a.h - TOP_H - FOOT_H, 100.0))
+}
+
+fn App.map_rect(a: App) -> ui.Rect {
+    let (w, h) = a.map_size()
+    ui.Rect.new(0.0, 0.0, w, h)
+}
+
+pub fn App.resize(mut a: App, w: f32, h: f32) {
+    if a.w == w && a.h == h { return }
+    a.w = w
+    a.h = h
+    a.zoom = 1.0
+    a.past.clear()
+    a.lay_out(false)
+    a.page = 0
+    for c in mut a.cells { c.at = c.rect; c.now = c.rest }
+}
+
+/// Rebuilds the cells. A cell that was there before keeps its liquid and glides to its new place.
+fn App.lay_out(mut a: App, changed: bool) {
+    let (w, h) = a.map_size()
+    let next = cells(a.disk, a.focus, w, h, a.matches_only)
+    let before: std.Map<u32, u32> = std.Map.new()
+    for i in 0..a.cells.len() { if a.cells[i].node != REST { before.insert(a.cells[i].top, i.to_u32()) } }
+    for i in 0..next.len() {
+        let c = next[i]
+        let around = frame(next, c.up, w, h, false)
+        let ix = if c.node == REST { NONE.to_u64() } else { (before.get(c.top) ?? NONE).to_u64() }
+        if ix < a.cells.len() {
+            let old = a.cells[ix]
+            c.now = part_of(old.at, around)
+            c.seen = old.seen
+            c.level = old.level
+            c.speed = old.speed
+            c.wave = old.wave
+            c.push = old.push
+            c.stir = old.stir
+            c.contact = old.contact
+        }
+        c.at = part_in(c.now, around)
+        next[i] = c
+    }
+    a.cells = move next
+    if changed { a.refresh_flow() } else { a.restack() }
+    a.aim()
+}
+
+/// Points every cell's liquid at the share of the cell that is bloat.
+fn App.aim(mut a: App) {
+    for c in mut a.cells {
+        if c.node == REST { continue }
+        let bytes = if a.matches_only { c.bytes } else { a.disk.bytes(c.node) }
+        c.goal = if bytes == 0 { 0.0 } else { (a.disk.bloat(c.node).to_f64() / bytes.to_f64()).to_f32() }
+    }
+}
+
+pub fn App.found(a: App) -> u64 { a.disk.bloat(a.focus) }
+
+/// The picked folder when it is bloat.
+pub fn App.item(a: App) -> Option<Item> {
+    let .Some(node) = a.picked else { return .None }
+    let .Some(ix) = a.disk.item_at(node) else { return .None }
+    .Some(a.disk.items[ix])
+}
+
+/// More of the disk was merged, or, with `reading` false, all of it.
+pub fn App.grew(mut a: App, reading: bool) {
+    if reading { a.stale += 0.0001; return }
+    a.reading = false
+    a.busy = false
+    a.stale = 0.0
+    a.disk.finish()
+    if a.focus != 0 || a.filters.active() { a.refilter() } else { a.collect_results() }
+    a.lay_out(true)
+}
+
+pub fn App.take(mut a: App, move done: Done) {
+    match move done {
+        .Checked { node, review } => {
+            a.busy = false
+            a.checking = .None
+            a.reviews.insert(node, move review)
+        }
+        .Trashed { node, problem } => {
+            if a.bulk.pending > 0 { a.folder_done(node, problem); return }
+            a.busy = false
+            if problem != "" { a.note = move problem; return }
+            let bytes = a.disk.bytes(node)
+            a.disk.remove(node)
+            a.note = "${size_text(bytes)} is in the Trash. Empty it to free the space."
+            a.after_trash(bytes)
+        }
+    }
+}
+
+fn App.after_trash(mut a: App, bytes: u64) {
+    a.drained += bytes
+    if a.flow.open { a.review = true }
+    a.picked = .None
+    a.refilter()
+    if a.flow.open || a.flow.spread > 0.0 { a.lay_out(true); return }
+    a.ebb = EBB
+    for c in mut a.cells { if c.level > c.goal { c.splash(0.0, 90.0); c.stir = 1.0 } }
+}
+
+fn App.refilter(mut a: App) {
+    a.bulk = Bulk {}
+    a.armed = false
+    a.disk.measure(a.filters, a.focus)
+    a.collect_results()
+    a.aim()
+}
+
+fn App.collect_results(mut a: App) {
+    a.results.clear()
+    a.page = 0
+    for i in 0..a.disk.items.len() {
+        let it = a.disk.items[i]
+        if it.matched { a.results.push(i.to_u32()) }
+    }
+    if a.oldest {
+        let items: view Vec<Item> = a.disk.items
+        a.results.sort_by { (x: u32, y: u32) -> Ordering =>
+            let by_age = items[x.to_u64()].touched.cmp(items[y.to_u64()].touched)
+            if by_age == .Equal { x.cmp(y) } else { by_age }
+        }
+    }
+}
+
+fn App.page_size(a: App) -> u64 {
+    std.num.clamp(std.num.max((a.h - 540.0) / 36.0, 3.0).to_u64(), 3u64, 7u64)
+}
+
+/// Moves the map to `node`, a folder inside or around the current one.
+fn App.go(mut a: App, node: u32) {
+    a.armed = false
+    if node == a.focus { a.restack(); return }
+    let full = a.map_rect()
+    let old = a.focus
+    a.past = move a.cells
+    a.cells = []
+    let up = node
+    while up != old && up != 0 { up = a.disk.parent(up) }
+    let inward = up == old
+    a.focus = node
+    if !a.reading { a.refilter() }
+    a.lay_out(true)
+    for c in mut a.cells { c.at = c.rect; c.now = c.rest; c.seen = 1.0; c.level = c.goal; c.stir = 0.5; c.splash(0.0, if inward { 46.0 } else { -46.0 }) }
+    let outer: Vec<Cell> = if inward { a.past.clone() } else { a.cells.clone() }
+    let at = if inward { node } else { old }
+    a.gate = ui.Rect.new(full.w * 0.35, full.h * 0.35, full.w * 0.3, full.h * 0.3)
+    // The inner folder may be too small for a cell of its own; use the nearest one around it.
+    let seen = false
+    while !seen && at != 0 {
+        for c in outer { if c.node == at || c.top == at { a.gate = c.rect; seen = true } }
+        at = a.disk.parent(at)
+    }
+    a.inward = inward
+    a.zoom = 0.0
+    a.hover = .None
+}
+
+/// The cell that a click at a point is about: bloat or a frame's title directly, otherwise the
+/// outermost folder there, so that a click goes one level down and not to the bottom.
+fn App.target(a: App, x: f32, y: f32) -> Option<u64> {
+    let .Some(i) = hit(a.cells, x, y) else { return .None }
+    let c = a.cells[i]
+    if c.node == REST && c.depth == 0 { return .None }
+    if c.group || c.node != REST && a.disk.item_at(c.node) is .Some(_) { return .Some(i) }
+    let k = i
+    while a.cells[k].depth > 0 { k -= 1 }
+    .Some(k)
+}
+
+fn App.filter_changed(mut a: App) {
+    a.picked = .None
+    a.hover = .None
+    a.note = ""
+    a.mouse = .None
+    a.past.clear()
+    a.zoom = 1.0
+    a.refilter()
+    a.lay_out(true)
+}
+
+pub fn App.act(mut a: App, msg: Msg) {
+    if a.bulk.pending > 0 { return }
+    if !a.bulk.nodes.is_empty() {
+        match msg {
+            .Up => {
+                if a.bulk.review { a.bulk.review = false } else { a.bulk = Bulk {} }
+                return
+            }
+            .ToggleFolder(_) | .ReviewBulk | .MoveBulk | .ClearBulk | .Sort | .Page(_) | .Hover { .. } | .Leave | .StirCategory { .. } | .Pause | .Detail => {}
+            _ => a.bulk = Bulk {}
+        }
+    }
+    match msg {
+        .ToggleFolder(node) => a.toggle_folder(node)
+        .ClearBulk => { a.bulk = Bulk {} }
+        .ReviewBulk => { if !a.bulk.nodes.is_empty() { a.bulk.review = true } }
+        .MoveBulk => a.move_folders()
+        .FileLocation => { if a.flow.pinned != NONE { a.picked = .Some(a.flow.pinned); a.armed = false; a.note = "" } }
+        .ReviewList => { a.review = !a.review }
+        .ThreeD(on) => {
+            if !a.flow.enabled || on == a.flow.open && !a.flow.replay { return }
+            a.flow.open = on
+            a.flow.overview = false
+            a.flow.replay = false
+            a.flow.drag = .None
+            a.armed = false
+            a.hover = .None
+            a.mouse = .None
+            if a.flow.open { a.refresh_flow() }
+        }
+        .Replay => {
+            a.armed = false
+            if a.flow.overview { a.flow.overview = false; a.refresh_flow() }
+            a.flow.replay = true
+            a.flow.open = false
+            a.flow.paused = false
+        }
+        .Pause => { a.flow.paused = !a.flow.paused }
+        .Detail => { a.armed = false; a.flow.detail = !a.flow.detail }
+        .Large => { a.armed = false; a.flow.large = !a.flow.large; a.refresh_flow() }
+        .Trace(node) => {
+            if !a.flow.files.contains(node) { return }
+            a.flow.overview = false
+            a.flow.pinned = node
+            a.flow.clock = 0.0
+            a.armed = false
+            a.restack()
+        }
+        .Release { x, y } => {
+            if a.flow.drag.is_none() { return }
+            a.flow.drag = .None
+            if a.flow.dragged { return }
+            let .Some(n) = a.flow_hit(x, y, true) else { return }
+            a.armed = false
+            a.note = ""
+            if a.disk.is_dir(n) && a.disk.item_at(n).is_none() {
+                a.picked = .None
+                a.flow.overview = false
+                a.go(n)
+            } else { a.picked = .Some(n) }
+        }
+        .Trees(on) => {
+            if a.reading || a.busy || a.filters.trees == on { return }
+            a.filters.trees = on
+            a.filters.categories = 0
+            a.matches_only = a.filters.active()
+            a.filter_changed()
+        }
+        .CheckTree(online) => {
+            let .Some(it) = a.item() else { return }
+            if it.kind != .Tree || a.busy || a.reading { return }
+            a.checking = .Some(it.node)
+            a.busy = true
+            a.jobs.push(.Check { node: it.node, path: a.disk.path(it.node), online })
+        }
+        .Search(query) => {
+            if a.reading { return }
+            a.filters.query = query.clone()
+            a.matches_only = a.filters.active()
+            a.filter_changed()
+        }
+        .Layout(on) => {
+            if a.reading || on == a.matches_only { return }
+            a.matches_only = on
+            a.filter_changed()
+        }
+        .Sort => { a.oldest = !a.oldest; a.collect_results() }
+        .Page(next) => {
+            if next && (a.page + 1) * a.page_size() < a.results.len() { a.page += 1 }
+            if !next && a.page > 0 { a.page -= 1 }
+        }
+        .Hover { x, y } => {
+            if a.flow.spread > 0.0 {
+                a.mouse = .Some((x, y))
+                if a.flow.drag is .Some(from) {
+                    if (x - from.0).abs() > 4.0 { a.flow.dragged = true }
+                    if a.flow.dragged {
+                        a.flow.turn = std.num.clamp(from.1 + (x - from.0) * 0.003, -0.5, 0.5)
+                        a.hover = .None
+                        return
+                    }
+                }
+                a.hover = a.flow_hit(x, y, false)
+                return
+            }
+            if hit(a.cells, x, y) is .Some(i) && !a.cells[i].group {
+                let r = a.cells[i].at
+                let force: f32 = 36.0
+                if a.mouse is .Some(from) {
+                    let dx = x - from.0
+                    let dy = y - from.1
+                    let distance = std.f32.sqrt(dx * dx + dy * dy)
+                    force = std.num.min(62.0, distance * 3.2)
+                }
+                if force > 0.0 { a.cells[i].splash(x - r.x, force) }
+            }
+            a.mouse = .Some((x, y))
+            a.hover = if a.target(x, y) is .Some(i) { .Some(a.cells[i].top) } else { .None }
+        }
+        .Leave => { a.flow.drag = .None; a.hover = .None; a.mouse = .None }
+        .Press { x, y } => {
+            if a.flow.spread > 0.0 {
+                a.flow.drag = .Some((x, a.flow.turn))
+                a.flow.dragged = false
+                return
+            }
+            if a.zoom < 0.55 { return }
+            let .Some(i) = a.target(x, y) else { return }
+            let c = a.cells[i]
+            if a.disk.bytes(c.node) == 0 { return }
+            a.armed = false
+            a.note = ""
+            if a.disk.is_dir(c.node) && !(a.disk.item_at(c.node) is .Some(_)) { a.picked = .None; a.go(c.node); return }
+            a.picked = .Some(c.node)
+            a.cells[i].splash(x - c.at.x, 150.0)
+        }
+        .Go(node) => {
+            a.picked = .None
+            a.note = ""
+            a.hover = .None
+            a.mouse = .None
+            a.flow.drag = .None
+            a.flow.overview = a.flow.open || a.flow.replay
+            a.flow.pinned = NONE
+            a.go(node)
+        }
+        .Up => {
+            if a.picked is .Some(_) { a.picked = .None; a.armed = false; a.note = ""; return }
+            a.go(a.disk.parent(a.focus))
+        }
+        .ResetFilters => {
+            if a.reading { return }
+            a.filters = Filters {}
+            a.matches_only = false
+            a.filter_changed()
+        }
+        .Age(i) => {
+            if a.reading { return }
+            a.filters.age = i
+            a.matches_only = a.filters.active()
+            a.filter_changed()
+        }
+        .Size(i) => {
+            if a.reading { return }
+            a.filters.size = i
+            a.matches_only = a.filters.active()
+            a.filter_changed()
+        }
+        .StirCategory { kind, x } => {
+            let i = kind.ix()
+            a.bars[i].contact = std.num.clamp(x, 0.0, a.bars[i].share)
+            a.bars[i].stir = 1.0
+        }
+        .Category(k) => {
+            if a.filters.trees || a.reading { return }
+            a.bars[k.ix()].stir = 1.0
+            a.filters.categories = a.filters.categories ^ k.bit()
+            a.matches_only = a.filters.active()
+            a.filter_changed()
+        }
+        .Pick(node) => {
+            if a.reading || a.disk.bloat(node) == 0 { return }
+            a.armed = false
+            // Keep the map and result page in place when inspecting a row.
+            a.picked = .Some(node)
+            a.note = ""
+            for c in mut a.cells { if c.node == node { c.splash(0.0, 150.0) } }
+        }
+        .Locate => { if a.picked is .Some(node) { a.go(a.disk.parent(node)) } }
+        .Drain => {
+            let .Some(it) = a.item() else { return }
+            if a.busy || a.reading || !a.disk.can_trash(it.node) { return }
+            if !a.armed { a.armed = true; return }
+            a.armed = false
+            a.busy = true
+            a.jobs.push(.Trash { node: it.node, path: a.disk.path(it.node) })
+        }
+        .Reveal => {
+            let .Some(node) = a.picked else { return }
+            a.armed = false
+            a.jobs.push(.Reveal { path: a.disk.path(node) })
+        }
+        .Rescan => {
+            if a.busy { return }
+            a.busy = true
+            a.reading = true
+            a.flow = Flow { enabled: a.flow.enabled, open: a.flow.open, detail: a.flow.detail, turn: a.flow.turn }
+            a.bars = [Bar {}; 15]
+            a.disk = Disk.new(a.disk.root, a.disk.now)
+            a.focus = 0
+            a.armed = false
+            a.note = ""
+            a.ebb = 0.0
+            a.hover = .None
+            a.mouse = .None
+            a.reviews = std.Map.new()
+            a.results.clear()
+            a.page = 0
+            a.matches_only = false
+            a.zoom = 1.0
+            a.picked = .None
+            a.filters = Filters {}
+            a.took = 0.0
+            a.cells.clear()
+            a.past.clear()
+            a.jobs.push(.Scan)
+        }
+    }
+}
+
+/// Use the same denominator for all rows, even during a partial scan.
+fn App.advance_bars(mut a: App, dt: f32) -> bool {
+    if !a.flow.enabled || a.filters.trees { return false }
+    let most: u64 = 1
+    for sum in a.disk.sums { most = std.num.max(most, sum.bytes) }
+    let moving = false
+    let ease = 1.0 - std.f32.exp(-dt * 10.0)
+    let decay = std.f32.exp(-dt * 2.8)
+    for i in 0..KIND_COUNT {
+        let target = (a.disk.sums[i].bytes.to_f64() / most.to_f64()).to_f32()
+        let b = a.bars[i]
+        if a.flow.open && a.flow.paused || target == 0.0 && !a.filters.selected(KINDS[i]) {
+            b.share = target
+            b.stir = 0.0
+        } else {
+            let change = target - b.share
+            if change.abs() > 0.0005 {
+                b.share += change * ease
+                b.stir = std.num.max(b.stir, std.num.min(1.0, change.abs() * 4.0))
+                moving = true
+            } else { b.share = target }
+            b.stir *= decay
+            if b.stir > 0.01 { moving = true } else { b.stir = 0.0 }
+        }
+        a.bars[i] = b
+    }
+    moving
+}
+
+/// Moves everything on by `dt` seconds. False when nothing moves any more.
+pub fn App.advance(mut a: App, dt: f32) -> bool {
+    let moving = a.step_flow(dt) || a.reading
+    if a.advance_bars(dt) { moving = true }
+    if a.reading {
+        if a.stale > 0.0 {
+            a.stale += dt
+            if a.stale > REFRESH && a.zoom >= 1.0 { a.stale = 0.0; a.disk.sort(); a.lay_out(true) }
+        }
+    }
+    if a.ebb > 0.0 {
+        a.ebb -= dt
+        if a.ebb <= 0.0 { a.lay_out(true) }
+        moving = true
+    }
+    if a.zoom < 1.0 {
+        a.zoom = std.num.min(1.0, a.zoom + dt / 0.55)
+        if a.zoom >= 1.0 { a.past.clear() }
+        moving = true
+    }
+    let goal = a.found().to_f64()
+    if (goal - a.shown).abs() > 5.0e6 {
+        a.shown += (goal - a.shown) * (1.0 - std.f64.exp(-dt.to_f64() * 6.0))
+        moving = true
+    } else { a.shown = goal }
+    let ease = 1.0 - std.f32.exp(-dt * (if a.reading { 7.0 } else { 11.0 }))
+    let (w, h) = a.map_size()
+    for i in 0..a.cells.len() {
+        let c = a.cells[i]
+        if c.seen < 1.0 { c.seen = std.num.min(1.0, c.seen + dt * 3.0); moving = true }
+        if c.off() > 0.0006 { c.now = between(c.now, c.rest, ease); moving = true } else { c.now = c.rest }
+        c.at = part_in(c.now, frame(a.cells, c.up, w, h, false))
+        if !c.group && c.flow(dt) { moving = true }
+        a.cells[i] = c
+    }
+    if moving { a.time += dt }
+    moving
+}
+
+pub fn size_text(bytes: u64) -> str {
+    let b = bytes.to_f64()
+    if b >= 1.0e12 { return "${fixed(b / 1.0e12, 2)} TB" }
+    if b >= 1.0e9 { return "${fixed(b / 1.0e9, 1)} GB" }
+    if b >= 1.0e6 { return "${fixed(b / 1.0e6, 0)} MB" }
+    if bytes == 0 { return "0 B" }
+    if bytes < 500 { return "$bytes B" }
+    "${fixed(b / 1.0e3, 0)} KB"
+}
+
+pub fn fixed(v: f64, places: u64) -> str {
+    let scale: u64 = if places == 0 { 1 } else if places == 1 { 10 } else { 100 }
+    let n = (v * scale.to_f64() + 0.5).to_u64()
+    let part = n % scale
+    if places == 0 { "$n" } else if places == 2 && part < 10 { "${n / scale}.0$part" } else { "${n / scale}.$part" }
+}
+
+pub fn count_text(n: u64) -> str {
+    if n < 1000 { return "$n" }
+    let low = n % 1000
+    let zeros = if low < 10 { "00" } else if low < 100 { "0" } else { "" }
+    "${count_text(n / 1000)},$zeros$low"
+}
+
+pub fn age_text(days: u64) -> str {
+    if days < 1 { "today" } else if days < 2 { "yesterday" } else if days < 45 { "$days days ago" }
+    else if days < 700 { "${(days + 15) / 30} months ago" } else { "${days / 365} years ago" }
+}

@@ -1,0 +1,253 @@
+/// The map: a treemap that goes as deep as there is room, down to cells of a few points.
+namespace leech
+
+/// Stands for everything too small to draw.
+pub const REST: u32 = 0xFFFF_FFFE
+
+/// The smallest area worth a cell, in square points.
+priv const MIN_AREA: f32 = 70.0
+/// More parts than this in one folder say nothing.
+priv const MAX_PARTS: u64 = 160
+pub const MODES: u64 = 3
+
+@derive(Copy) pub struct Cell {
+    /// The folder or file, and the outermost folder it stands for when each holds only the next.
+    node: u32
+    top: u32
+    /// Where the cell belongs, and where it is on its way there.
+    rect: ui.Rect
+    at: ui.Rect
+    bytes: u64
+    depth: u8
+    /// The frame around the cell, by index, or `NONE`. It always comes before the cell.
+    up: u32
+    /// The place in that frame, in fractions of it: now, and at rest. A cell moves inside its
+    /// frame, so everything in a frame travels along with it.
+    now: ui.Rect = ui.Rect.zero()
+    rest: ui.Rect = ui.Rect.zero()
+    /// A folder drawn as a frame around its own cells, and whether the frame has a title.
+    group: bool = false
+    head: bool = false
+    /// Fades in from 0 to 1.
+    seen: f32 = 0.0
+    /// How full of bloat the cell is, how full it will be, and how fast that changes.
+    level: f32 = 0.0
+    goal: f32 = 0.0
+    speed: f32 = 0.0
+    /// Height and speed of the three slowest waves that fit the vessel.
+    wave: [f32; 3] = [0.0; 3]
+    push: [f32; 3] = [0.0; 3]
+    /// How rough the surface is.
+    stir: f32 = 0.0
+    /// Horizontal position of the last impulse, as a fraction of the width.
+    contact: f32 = 0.5
+}
+
+@derive(Copy) priv struct Part { node: u32, bytes: u64 }
+
+/// Splits `area` into one rectangle per size, in order, each as close to a square as possible
+/// (Bruls, Huizing and van Wijk, "Squarified Treemaps"). Sizes must be positive and descending.
+pub fn squarify(sizes: [f64], area: ui.Rect) -> Vec<ui.Rect> {
+    let out: Vec<ui.Rect> = []
+    let total: f64 = 0.0
+    for s in sizes { total += s }
+    if !(total > 0.0) || area.w <= 0.0 || area.h <= 0.0 { return out }
+    let scale = area.w.to_f64() * area.h.to_f64() / total
+    let left = area
+    let i: u64 = 0
+    while i < sizes.len {
+        let side = std.num.min(left.w, left.h).to_f64()
+        let sum: f64 = 0.0
+        let worst: f64 = std.f64.INFINITY
+        let j = i
+        while j < sizes.len {
+            let next = sum + sizes[j] * scale
+            let big = sizes[i] * scale
+            let small = sizes[j] * scale
+            let w = std.num.max(side * side * big / (next * next), next * next / (side * side * small))
+            if w > worst { break }
+            worst = w
+            sum = next
+            j += 1
+        }
+        let thick = (sum / side).to_f32()
+        let at: f32 = 0.0
+        for k in i..j {
+            let long = (sizes[k] * scale / (sum / side)).to_f32()
+            out.push(if left.w >= left.h { ui.Rect.new(left.x, left.y + at, thick, long) } else { ui.Rect.new(left.x + at, left.y, long, thick) })
+            at += long
+        }
+        left = if left.w >= left.h { ui.Rect.new(left.x + thick, left.y, left.w - thick, left.h) } else { ui.Rect.new(left.x, left.y + thick, left.w, left.h - thick) }
+        i = j
+    }
+    out
+}
+
+/// The parts of `node` that are large enough to draw in `area`, largest first, plus the rest.
+priv fn parts(d: Disk, node: u32, area: f32, matches: bool) -> Vec<Part> {
+    let all: Vec<Part> = []
+    let total = if matches { d.bloat(node) } else { d.bytes(node) }
+    if total == 0 { return all }
+    let least = (total.to_f64() * (MIN_AREA / area).to_f64()).to_u64() + 1
+    let c = d.nodes[node.to_u64()].first
+    let kept: u64 = 0
+    while c != NONE {
+        let bytes = if matches { d.bloat(c) } else { d.bytes(c) }
+        if bytes >= least { all.push(Part { node: c, bytes }); kept += bytes }
+        c = d.nodes[c.to_u64()].next
+    }
+    all.sort_by(larger)
+    if all.len() > MAX_PARTS {
+        for i in MAX_PARTS..all.len() { kept -= all[i].bytes }
+        all.truncate(MAX_PARTS)
+    }
+    let rest = total - kept
+    if !all.is_empty() && rest >= least {
+        all.push(Part { node: REST, bytes: rest })
+        all.sort_by(larger)
+    }
+    all
+}
+
+priv fn larger(a: Part, b: Part) -> Ordering { b.bytes.cmp(a.bytes) }
+
+priv fn Disk.opens(d: Disk, node: u32) -> bool { node != REST && d.is_dir(node) && !(d.item_at(node) is .Some(_)) }
+
+/// Snaps to half points, which are whole pixels on a Retina screen.
+priv fn crisp(v: f32) -> f32 { std.f32.floor(v * 2.0 + 0.5) * 0.5 }
+
+/// The cells for `node` on a map of `w` by `h` points. A frame comes before the cells in it.
+pub fn cells(d: Disk, node: u32, w: f32, h: f32, matches: bool) -> Vec<Cell> {
+    let out: Vec<Cell> = []
+    let r = ui.Rect.new(0.0, 0.0, w, h)
+    if d.worktrees && d.item_at(node).is_some() && d.bloat(node) == d.bytes(node) {
+        out.push(Cell { node, top: node, bytes: d.bytes(node), rect: r, at: r, depth: 0, up: NONE })
+    } else { fill(d, node, r, 0, NONE, matches, false, mut out) }
+    for i in 0..out.len() {
+        out[i].rest = part_of(out[i].rect, frame(out, out[i].up, w, h, true))
+        out[i].now = out[i].rest
+    }
+    out
+}
+
+/// The frame around a cell: where it belongs or where it is.
+pub fn frame(cs: Vec<Cell>, up: u32, w: f32, h: f32, at_rest: bool) -> ui.Rect {
+    if up == NONE { ui.Rect.new(0.0, 0.0, w, h) } else if at_rest { cs[up.to_u64()].rect } else { cs[up.to_u64()].at }
+}
+
+/// `r` in fractions of `whole`, and back.
+pub fn part_of(r: ui.Rect, whole: ui.Rect) -> ui.Rect { carry(r, whole, ui.Rect.new(0.0, 0.0, 1.0, 1.0)) }
+pub fn part_in(r: ui.Rect, whole: ui.Rect) -> ui.Rect { carry(r, ui.Rect.new(0.0, 0.0, 1.0, 1.0), whole) }
+
+priv fn fill(d: Disk, node: u32, area: ui.Rect, depth: u8, up: u32, matches: bool, detail: bool, mut out: Vec<Cell>) {
+    let ps = parts(d, node, area.w * area.h, matches)
+    let sizes: Vec<f64> = []
+    for p in ps { sizes.push(p.bytes.to_f64()) }
+    let gap: f32 = if depth == 0 { 5.0 } else if depth == 1 { 3.0 } else { 2.0 }
+    let rects = squarify(sizes.view_of(), area)
+    for i in 0..rects.len() {
+        let x = crisp(rects[i].x + gap * 0.5)
+        let y = crisp(rects[i].y + gap * 0.5)
+        let r = ui.Rect.new(x, y, std.num.max(crisp(rects[i].x + rects[i].w - gap * 0.5) - x, 1.0), std.num.max(crisp(rects[i].y + rects[i].h - gap * 0.5) - y, 1.0))
+        let c = Cell { node: ps[i].node, top: ps[i].node, bytes: ps[i].bytes, rect: r, at: r, depth, up }
+        let expand = if detail { c.node != REST && d.is_dir(c.node) && depth < 8 && r.w > 14.0 && r.h > 14.0 } else { d.opens(c.node) && r.w > 26.0 && r.h > 26.0 }
+        if !expand { out.push(c); continue }
+        c.head = r.w > 66.0 && r.h > 48.0
+        let side: f32 = if depth == 0 { 5.0 } else { 3.0 }
+        let head: f32 = if detail || !c.head { side } else if depth == 0 { 26.0 } else { 20.0 }
+        let room = ui.Rect.new(r.x + side - 1.0, r.y + head - 1.0, r.w - 2.0 * side + 2.0, r.h - head - side + 2.0)
+        // A folder with nothing but one folder in it says nothing, so look further down.
+        // Below a selected cleanup item all bytes count. The disk keeps
+        // match totals on the item and its ancestors only.
+        let subset = matches && !(detail && d.item_at(c.node).is_some())
+        let inner = parts(d, c.node, room.w * room.h, subset)
+        while !detail && inner.len() == 1 && d.opens(inner[0].node) { c.node = inner[0].node; inner = parts(d, c.node, room.w * room.h, matches) }
+        c.group = detail && !inner.is_empty() || inner.len() > 1 || inner.len() == 1 && d.item_at(inner[0].node) is .Some(_)
+        out.push(c)
+        if c.group { fill(d, c.node, room, depth + 1, (out.len() - 1).to_u32(), subset, detail, mut out) }
+    }
+}
+
+/// How far the cell is from its place in its frame, as a fraction of the frame.
+pub fn Cell.off(c: Cell) -> f32 {
+    std.num.max(std.num.max((c.rest.x - c.now.x).abs(), (c.rest.y - c.now.y).abs()), std.num.max((c.rest.w - c.now.w).abs(), (c.rest.h - c.now.h).abs()))
+}
+
+/// Maps `r` the way `from` maps onto `to`.
+pub fn carry(r: ui.Rect, from: ui.Rect, to: ui.Rect) -> ui.Rect {
+    let sx = to.w / from.w
+    let sy = to.h / from.h
+    ui.Rect.new(to.x + (r.x - from.x) * sx, to.y + (r.y - from.y) * sy, r.w * sx, r.h * sy)
+}
+
+pub fn between(a: ui.Rect, b: ui.Rect, k: f32) -> ui.Rect {
+    ui.Rect.new(a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k, a.w + (b.w - a.w) * k, a.h + (b.h - a.h) * k)
+}
+
+/// The front cell under a point.
+pub fn hit(cs: Vec<Cell>, x: f32, y: f32) -> Option<u64> {
+    let found: Option<u64> = .None
+    for i in 0..cs.len() {
+        let r = cs[i].at
+        if x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h { found = .Some(i) }
+    }
+    found
+}
+
+/// Points per second squared. Low, so a vessel looks larger than it is.
+priv const GRAVITY: f32 = 700.0
+
+/// Moves the liquid on by `dt` seconds. False once it is still.
+///
+/// Waves in a tank of width `w` and depth `d` come in fixed shapes, cos(n·pi·x/w), and each swings
+/// with its own rate: rate² = g·k·tanh(k·d) with k = n·pi/w. So a small vessel ripples and a large
+/// one heaves, without any tuning per size.
+pub fn Cell.flow(mut c: Cell, dt: f32) -> bool {
+    let moving = false
+    // A spring that overshoots a little, so the level arrives like a liquid.
+    let pull = (c.goal - c.level) * 46.0 - c.speed * 8.0
+    c.speed += pull * dt
+    c.level += c.speed * dt
+    if (c.goal - c.level).abs() < 0.0008 && c.speed.abs() < 0.003 { c.level = c.goal; c.speed = 0.0 } else { moving = true }
+    if c.level <= 0.0 && !moving { return false }
+    let deep = c.depth_now()
+    for n in 0..MODES {
+        let rate2 = c.rate2(n, deep)
+        // Two half steps keep a fast ripple in a narrow vessel stable at a low frame rate.
+        for _ in 0..2u64 {
+            c.push[n] += (-rate2 * c.wave[n] - (0.7 + 0.5 * n.to_f32()) * c.push[n]) * dt * 0.5
+            c.wave[n] += c.push[n] * dt * 0.5
+        }
+        if c.wave[n].abs() > 0.04 || c.push[n].abs() > 0.4 { moving = true } else { c.wave[n] = 0.0; c.push[n] = 0.0 }
+    }
+    c.stir *= std.f32.exp(-dt * 1.45)
+    if c.stir < 0.015 { c.stir = 0.0 } else { moving = true }
+    moving
+}
+
+priv fn Cell.depth_now(c: Cell) -> f32 { std.num.max(c.at.h * std.num.clamp(c.level, 0.0, 1.0) - air(c.at.h), 1.0) }
+
+/// The number of half waves of wave `n` per point, times pi.
+priv fn Cell.k(c: Cell, n: u64) -> f32 { (n + 1).to_f32() * 3.14159265 / std.num.max(c.at.w, 1.0) }
+
+/// The square of the rate of wave `n`, in radians per second.
+priv fn Cell.rate2(c: Cell, n: u64, deep: f32) -> f32 {
+    let e = std.f32.exp(-2.0 * std.num.min(c.k(n) * deep, 8.0))
+    GRAVITY * c.k(n) * (1.0 - e) / (1.0 + e)
+}
+
+/// The gap between the surface of a full vessel and its lid, so that the surface always shows.
+pub fn air(h: f32) -> f32 { if h < 30.0 { 0.0 } else { std.num.min(h * 0.10, 24.0) } }
+
+/// Pushes the liquid at `x` points from the left edge, with `force` points per second.
+pub fn Cell.splash(mut c: Cell, x: f32, force: f32) {
+    if c.level <= 0.0 || c.at.h < 30.0 || c.at.w <= 0.0 { return }
+    c.contact = std.num.clamp(x / c.at.w, 0.0, 1.0)
+    let deep = c.depth_now()
+    for n in 0..MODES {
+        // A wave with speed v and rate r gets v / r points high. Higher than this it would break.
+        let most = std.f32.sqrt(c.rate2(n, deep)) * std.num.min(c.at.h * 0.09, 22.0) / (n + 1).to_f32()
+        c.push[n] = std.num.clamp(c.push[n] + force * std.f32.cos(c.k(n) * x) / (n + 1).to_f32(), -most, most)
+    }
+    c.stir = std.num.min(1.0, c.stir + force.abs() * 0.012)
+}

@@ -1,0 +1,151 @@
+/// Renders a scripted visit to a folder without a window, for pictures and video:
+/// `leech ROOT --render FROM TO | ffmpeg -f rawvideo -pix_fmt bgra -s 2880x1800 -r 60 -i - out.mp4`
+/// writes the frames between two times in seconds. The scan runs first and is then played back with
+/// the times at which its batches arrived. A render never runs a job, so it cannot change the disk.
+namespace leech.shots
+
+priv const W: f32 = 1440.0
+priv const H: f32 = 900.0
+
+priv struct Late { at: u64, batch: leech.Batch }
+
+/// `args` is FROM and TO in seconds, how much faster than real time the scan plays, and how many
+/// frames to move on for each one that is written.
+pub fn run(move app: leech.App, args: [str]) -> u8 needs { ui.WindowHost, leech.Skin, std.sys.Stdio, std.os.Libc, leech.Folder, std.tasks.Tasks } {
+    if args.len < 2 { std.sys.Stdio.eprintln("usage: leech ROOT --render FROM TO [SPEED [EVERY [flow|intro]]]"); return 2 }
+    let scan = leech.Scan.new()
+    defer (move scan).close()
+    let root = app.disk.root.clone()
+    let tape: Vec<Late> = []
+    let start = std.perf.now_ns()
+    scope {
+        let reader = fork { scan.run(root) }
+        while scan.next() is .Some(b) { tape.push(Late { at: std.perf.now_ns() - start, batch: move b }) }
+        reader.join_ok()
+    }
+    tape.reverse()
+    render(move app, move tape, std.num.parse_f64(args[0]) ?? 0.0, std.num.parse_f64(args[1]) ?? 0.0, if args.len > 2 { std.num.parse_f64(args[2]) ?? 1.0 } else { 1.0 }, if args.len > 3 { (std.num.parse_f64(args[3]) ?? 1.0).to_u64() } else { 1 }, if args.len > 4 { args[4] } else { "" })
+}
+
+/// What happens when, in frames after the end of the scan.
+priv fn script(mut a: leech.App, frame: u64) {
+    match frame {
+        150 => a.act(.Category(top_kind(a)))
+        240 => a.act(.Category(.Rust))
+        330 => a.act(.Size(1))
+        530 => a.act(.Layout(false))
+        560 => a.act(.ResetFilters)
+        565 => a.act(.Search("Archive"))
+        650 => if !a.results.is_empty() { a.act(.Pick(a.disk.items[a.results[0].to_u64()].node)) }
+        735 => a.act(.Locate)
+        900 => { a.act(.Go(0)); a.act(.ResetFilters) }
+        940 => a.act(.Trees(true))
+        995 => if !a.results.is_empty() { a.act(.Pick(a.disk.items[a.results[0].to_u64()].node)) }
+        _ => {}
+    }
+    // Trace the surface of the largest visible match, then let the wave settle.
+    if frame >= 370 && frame < 505 {
+        let best: Option<leech.Cell> = .None
+        let area: f32 = 0.0
+        for c in a.cells {
+            if !c.group && c.goal > 0.0 && c.rect.w * c.rect.h > area {
+                best = .Some(c)
+                area = c.rect.w * c.rect.h
+            }
+        }
+        if best is .Some(c) {
+            let t = (frame - 370).to_f32() / 135.0
+            let x = c.rect.x + c.rect.w * (0.50 - 0.42 * std.f32.cos(t * 6.2831853))
+            let y = c.rect.y + leech.air(c.rect.h) + 10.0 + 8.0 * std.f32.sin(t * 12.56637)
+            a.act(.Hover { x, y })
+        }
+    }
+    if frame == 505 { a.act(.Leave) }
+}
+
+/// Demonstrate review without confirming a move. Hold the unfolded map for ten seconds.
+priv fn intro(mut a: leech.App, frame: u64) {
+    if frame <= 505 { script(mut a, frame); return }
+    match frame {
+        510 => a.act(.ResetFilters)
+        540 | 570 | 600 => {
+            let i = (frame - 540) / 30
+            if i < a.results.len() { a.act(.ToggleFolder(a.disk.items[a.results[i].to_u64()].node)) }
+        }
+        636 => a.act(.ReviewBulk)
+        725 => a.act(.ClearBulk)
+        730 => a.act(.ThreeD(true))
+        1000 | 1180 => {
+            let i: u64 = if frame == 1000 { 2 } else { 0 }
+            if i < a.flow.files.len() { a.act(.Trace(a.flow.files[i])) }
+        }
+        _ => {}
+    }
+    if frame > 780 {
+        let t = std.num.min(1.0, (frame - 780).to_f32() / 600.0)
+        a.flow.turn = 0.06 + 0.31 * std.f32.cos(t * 6.2831853)
+    }
+}
+
+priv fn top_kind(a: leech.App) -> leech.Kind {
+    let best = leech.Kind.Node
+    for k in leech.KINDS { if a.disk.sums[k.ix()].bytes > a.disk.sums[best.ix()].bytes { best = k } }
+    best
+}
+
+fn render(move app: leech.App, move tape: Vec<Late>, from: f64, to: f64, speed: f64, every: u64, mode: str) -> u8 needs { ui.WindowHost, leech.Skin, std.sys.Stdio } {
+    let sh = ui.Window.open(W, H, "Leech", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless)
+    if !sh.is_open() { return 3 }
+    defer sh.close()
+    let _ = sh.font(leech.SERIF, leech.SERIF_FILE, 2)
+    if !leech.dress(sh) { std.sys.Stdio.eprintln("leech: the shaders do not compile"); return 6 }
+    app.flow.enabled = leech.dress_flow(sh)
+    if !app.flow.enabled && mode != "" { std.sys.Stdio.eprintln("leech: cutaway shader failed"); return 6 }
+    let scene = ui.Scene.open<leech.Msg>(2048, W, H)
+    app.resize(W, H)
+    app.act(.Rescan)
+    let dt: f32 = 1.0 / 60.0
+    let px: buf<u8> = std.buf.new<u8>()
+    let last = (to * 60.0).to_u64()
+    let end: u64 = 0
+    let busiest: u64 = 0
+    for frame in 0..last {
+        if app.reading {
+            let until = (frame.to_f64() * speed * 1.0e9 / 60.0).to_u64()
+            while !tape.is_empty() && tape[tape.len() - 1].at <= until {
+                let next = try { tape.pop()? } catch { NotFound {} => break }
+                app.disk.merge(move next.batch)
+            }
+            app.took = (until.to_f64() / 1.0e9).to_f32()
+            app.grew(!tape.is_empty())
+            end = frame
+        } else if mode == "intro" {
+            intro(mut app, frame - end)
+        } else if mode == "flow" {
+            let elapsed = frame - end
+            if elapsed == 55 { app.act(.ThreeD(true)) }
+            if elapsed > 128 && elapsed < 245 {
+                app.flow.turn = 0.37 - 0.51 * std.f32.sin((elapsed - 128).to_f32() * 3.14159265 / 117.0)
+            }
+            if elapsed == 228 && app.flow.files.len() > 1 { app.act(.Trace(app.flow.files[1])) }
+            if elapsed == 338 { app.act(.ThreeD(false)) }
+        } else { script(mut app, frame - end) }
+        let start = std.perf.now_ns()
+        let _ = app.advance(dt)
+        scene.input_with(mut app, .Tick { now_ns: (frame + 1) * 16_666_667 }, leech.draw) { mut a, move msg, move cmds => a.act(msg); move cmds }
+        scene.invalidate()
+        let kind = scene.step_host_with(app, mut sh, leech.draw)
+        busiest = std.num.max(busiest, std.perf.now_ns() - start)
+        if frame.to_f64() < from * 60.0 || frame % every != 0 { continue }
+        let _ = sh.present_offscreen(mut scene, kind, true)
+        let n = sh.pixel_size().byte_len()
+        if px.len() != n { px = std.buf.filled<u8>(n, 0) }
+        let got = { let into: [u8] = std.buf.slice_u8_mut(mut px, 0, n); sh.read_pixels(mut into) }
+        if got != n { return 4 }
+        try { std.sys.Stdio.write_out(px.slice(0, n))? } catch { std.sys.IoError { .. } => return 5 }
+    }
+    std.sys.Stdio.eprintln("${app.cells.len()} cells, slowest frame on the CPU ${busiest / 1000} µs, scan ended at ${fixed_s(end)} s")
+    0
+}
+
+priv fn fixed_s(frame: u64) -> str { leech.fixed(frame.to_f64() / 60.0, 1) }

@@ -1,0 +1,67 @@
+namespace leech
+
+/// Stable node IDs survive sorting and paging. A new search or scan drops the selection.
+struct Bulk {
+    nodes: Vec<u32> = []
+    review: bool = false
+    pending: u64 = 0
+    failed: u64 = 0
+    moved: u64 = 0
+}
+
+fn Disk.can_trash(d: Disk, node: u32) -> bool {
+    let .Some(ix) = d.item_at(node) else { return false }
+    let it = d.items[ix]
+    node != 0 && it.matched && it.kind.drains() && d.is_dir(node) && d.bloat(node) > 0
+}
+
+fn App.bulk_size(a: App) -> u64 {
+    let bytes: u64 = 0
+    for node in a.bulk.nodes { bytes += a.disk.bytes(node) }
+    bytes
+}
+
+fn App.toggle_folder(mut a: App, node: u32) {
+    if a.busy || a.reading || a.picked.is_some() || !a.disk.can_trash(node) { return }
+    a.armed = false
+    a.note = ""
+    a.bulk.review = false
+    for i in 0..a.bulk.nodes.len() {
+        if a.bulk.nodes[i] == node { let _ = a.bulk.nodes.try_remove(i); return }
+    }
+    a.bulk.nodes.push(node)
+}
+
+fn App.move_folders(mut a: App) {
+    if a.busy || a.reading || !a.bulk.review || a.bulk.nodes.is_empty() { return }
+    // Validate the entire selection before queueing the first move.
+    for node in a.bulk.nodes {
+        if !a.disk.can_trash(node) {
+            a.bulk = Bulk {}
+            a.note = "Selection changed. Review the folders again."
+            return
+        }
+    }
+    a.busy = true
+    a.bulk.pending = a.bulk.nodes.len()
+    a.bulk.failed = 0
+    a.bulk.moved = 0
+    for node in a.bulk.nodes { a.jobs.push(.Trash { node, path: a.disk.path(node) }) }
+}
+
+/// The worker sends one result per folder. Leave failures on disk and update the
+/// map once, after all replies arrive, including when only some moves succeed.
+fn App.folder_done(mut a: App, node: u32, problem: str) {
+    if problem == "" {
+        a.bulk.moved += a.disk.bytes(node)
+        a.disk.remove(node)
+    } else { a.bulk.failed += 1 }
+    a.bulk.pending -= 1
+    if a.bulk.pending != 0 { return }
+    a.busy = false
+    let bytes = a.bulk.moved
+    let failed = a.bulk.failed
+    a.bulk = Bulk {}
+    a.note = if failed == 0 { "${size_text(bytes)} moved to Trash." } else { "${size_text(bytes)} moved · $failed failed." }
+    a.after_trash(bytes)
+}
