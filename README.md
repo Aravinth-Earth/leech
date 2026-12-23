@@ -1,4 +1,4 @@
-# Leech
+# Leech 🩸
 
 A native macOS disk explorer built with [Blood](https://github.com/anomalyco/blood) and Metal.
 
