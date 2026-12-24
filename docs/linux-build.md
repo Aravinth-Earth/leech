@@ -63,6 +63,10 @@ given WGSL fragment entry point to the built-in quad prelude and draws it throug
 with premultiplied source-over blending. `liquid.blood` holds `vessel_fs`, `halo_fs` and
 `flow_fs` as WGSL; if registration fails the map falls back to flat tiles.
 
+`leech_material.c` is the single entry point (`leech_register_material`): on Linux it forwards
+to `blood_linux_register_material`, on macOS to `blood_mac_register_material`, and
+`liquid.blood` keeps both shader sources, picking WGSL or MSL with `std.os.linux()`.
+
 ## What differs from the macOS build
 
 | Part | macOS | Linux |

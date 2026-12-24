@@ -1,7 +1,11 @@
 Package {
     name: "leech"
     entry: "leech.main"
-    ffi: Ffi { symbols: ["statfs", "blood_linux_register_material"] }
+    ffi: Ffi {
+        symbols: ["statfs", "leech_register_material"]
+        linux: Link { c_sources: ["leech_material.c"] }
+        macos: Link { c_sources: ["leech_material.c"] }
+    }
     deps: [
         // Vendored from anomalyco/blood pkg/ui at cad111e0f15dcb617db9cff557d4cb79766847c2.
         Dep { name: "ui", source: .Path { path: "vendor/ui" }, allow_ffi: true }

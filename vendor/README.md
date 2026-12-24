@@ -2,7 +2,8 @@
 
 Copied from [anomalyco/blood](https://github.com/anomalyco/blood) at commit
 `cad111e0f15dcb617db9cff557d4cb79766847c2`: `pkg/abi`, `pkg/ui` and its sub-packages
-`authority`, `doc`, `handoff`, `render_plan`, `tokens`. MIT licensed, as upstream.
+`authority`, `doc`, `handoff`, `render_plan`, `tokens`. MIT licensed, as upstream; the
+upstream notice is in `vendor/LICENSE` (Copyright (c) 2026 Anomaly).
 
 Local changes in this fork:
 
