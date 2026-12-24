@@ -105,7 +105,8 @@ priv fn Disk.add_folder(mut d: Disk, b: Batch, l: Listed) -> bool {
         }
     }
     if l.denied { d.denied += 1 }
-    if i == 0 && std.os.target_os() == 2 && (l.denied || l.skipped || (l.marks & BARE) == BARE) {
+    // An opaque child makes its ancestors incomplete, not its fully scanned siblings.
+    if i == 0 && std.os.target_os() == 2 && (l.denied || (l.marks & BARE) == BARE) {
         d.nodes[0].role = SYSTEM
     }
     if i != 0 { d.judge(l.id, l.identity) }

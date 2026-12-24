@@ -48,7 +48,7 @@ $partial = Get-Content "$ir/worktree.txt" -Raw
 if ($partial -match '(?m)^.*\tnode_modules\s*$' -or $partial -notmatch '(?m)^\s*5 B\t1\tRust builds\s*$' -or $partial -notmatch '^6 files, [^\r\n]*\b0 private,') {
     throw 'A skipped subtree must exclude its enclosing cache without hiding the unaffected Rust build or adding a permission failure'
 }
-if ((Get-Content "$ir/worktree.txt" -Raw) -notmatch '1 linked worktrees') { throw 'Worktree not recognized' }
+if ($partial -notmatch '1 linked worktrees') { throw 'Worktree not recognized' }
 # Cargo aliases belong to the containing directory, not to the volume or the scan root.
 & {
     $sample = Join-Path $ir ("leech-cargo-case-" + [guid]::NewGuid())

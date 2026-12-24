@@ -57,7 +57,7 @@ fn Scan.list_windows(s: Scan, job: Work, mut me: Listed, mut mine: Vec<Work>, mu
     let aliases: u16 = 0
     loop {
         if s.stop.load(.Acquire) { break }
-        if !win_skip(data.attrs) {
+        if win_skip(data.attrs) { me.skipped = true } else {
             let n: u64 = 0
             while n < 260 && data.file_name[n] != 0 { n += 1 }
             let name = try { std.utf16.utf16_to_utf8_strict(data.file_name[0..n])? } catch { std.Malformed { .. } => { me.denied = true; "" } }
