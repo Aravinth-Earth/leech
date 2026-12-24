@@ -17,7 +17,7 @@ Copy-Item LICENSE, README.md, "$ir/THIRD-PARTY-NOTICES.md", "$ir/UNICODE-LICENSE
 Copy-Item "$ir/LICENSE" "$dist/Blood-LICENSE.txt"
 
 # The same GUI executable exposes a read-only scan mode. Include spaces, Unicode and a loop.
-$sample = Join-Path ([IO.Path]::GetTempPath()) "Leech test é $([guid]::NewGuid())"
+$sample = Join-Path ([IO.Path]::GetTempPath()) "LibraryClients test é $([guid]::NewGuid())"
 $modules = (New-Item -Type Directory -Path "$sample/node_modules" -Force).FullName
 [IO.File]::WriteAllText("$sample/package.json", '{}')
 [IO.File]::WriteAllBytes("$modules/bundle.js", [byte[]]::new(2000000))

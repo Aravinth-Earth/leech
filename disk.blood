@@ -103,6 +103,10 @@ priv fn Disk.add_folder(mut d: Disk, b: Batch, l: Listed) -> bool {
         }
     }
     if l.denied { d.denied += 1 }
+    if i == 0 && std.os.target_os() == 2 && d.root.contains("/Library") && !l.denied && !l.skipped && (l.marks & BARE) != BARE {
+        let allowed = for part in d.root.split("/") { if reserved_folder(std.text.lower(part), true) { break false } } else { true }
+        if allowed { d.nodes[0].role = PROJECT }
+    }
     if i != 0 { d.judge(l.id, l.identity) }
     let role = d.nodes[i].role
     let inside = role == BLOAT || role == INSIDE

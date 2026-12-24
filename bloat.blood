@@ -120,11 +120,26 @@ pub fn classify(name: str, parent: str, grand: str, own: u16, beside: u16, proje
     .None
 }
 
+priv const NON_PROJECT: [str; 4] = ["Library", "System", "extensions", "node_modules"]
+priv const WINDOWS_NON_PROJECT: [str; 5] = ["AppData", "Windows", "Program Files", "Program Files (x86)", "ProgramData"]
+
 /// Whether projects can live in the folder `name`, given the answer for its parent. A git checkout
 /// is always a project, so worktrees in hidden folders count. A `node_modules` that is not bloat
 /// itself has lost its project, so what is in it cannot be installed again.
 priv fn holds_projects(name: str, own: u16, parent: bool) -> bool {
-    if (own & GIT) != 0 { return true }
-    if std.os.target_os() == 2 && (name == "AppData" || name == "Windows" || name == "Program Files" || name == "Program Files (x86)" || name == "ProgramData") { return false }
-    parent && !name.starts_with(".") && name != "Library" && name != "System" && name != "extensions" && name != "node_modules" && !name.ends_with(".app")
+    (own & GIT) != 0 || parent && !reserved_folder(name, false)
+}
+
+/// A selected Windows root may use different casing from the same enumerated path.
+priv fn reserved_folder(name: str, folded: bool) -> bool {
+    if name.starts_with(".") || name.ends_with(".app") { return true }
+    for reserved in NON_PROJECT {
+        if name == reserved || folded && ascii_name(reserved, name) { return true }
+    }
+    if std.os.target_os() == 2 {
+        for reserved in WINDOWS_NON_PROJECT {
+            if name == reserved || folded && ascii_name(reserved, name) { return true }
+        }
+    }
+    false
 }
