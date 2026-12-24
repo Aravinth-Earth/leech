@@ -46,6 +46,7 @@ jobs:
       - name: Build artifacts
         run: |
           export BLOOD_CC=/usr/lib/llvm-21/bin/clang
+          export WGPU_NATIVE=/usr/local
           packaging/build-release.sh "${GITHUB_REF_NAME#v}"
 
       - name: Release
