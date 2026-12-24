@@ -17,9 +17,12 @@ priv fn output(cmd: std.sys.Command) -> Option<str> needs { std.sys.Process } {
 }
 
 priv fn git_at(path: str, args: Vec<str>) -> Option<str> needs { std.sys.Process } {
-    let cmd = std.sys.command("/usr/bin/git")
+    // Older Apple Git rejects --no-lazy-fetch. Deny all transports even when
+    // Git is too old to honor GIT_NO_LAZY_FETCH in a partial clone.
+    let cmd = std.sys.command("/usr/bin/env")
+    for a in ["GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=", "/usr/bin/git"] { std.sys.arg(mut cmd, a) }
     std.sys.timeout(mut cmd, 6_000_000_000)
-    for a in ["--no-optional-locks", "--no-lazy-fetch", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-C", path.clone()] { std.sys.arg(mut cmd, a) }
+    for a in ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-C", path.clone()] { std.sys.arg(mut cmd, a) }
     for a in args { std.sys.arg(mut cmd, a) }
     output(cmd)
 }
