@@ -1,12 +1,14 @@
 # Leech 🩸
 
-A native macOS disk explorer built with [Blood](https://github.com/anomalyco/blood) and Metal.
+A native disk explorer built with [Blood](https://github.com/anomalyco/blood). Find large files, review worktrees and clear build caches. This fork adds a Linux build: native Wayland/X11 window, freedesktop Trash, file-manager reveal. The original macOS build draws the map with Metal shaders; Linux has no custom shader pipeline in the UI library yet, so the map is drawn as flat tiles and the 3D cutaway stays off.
 
-Leech draws the disk as it scans. Larger tiles use more space. Red shows folders worth a closer look, such as build output, package caches and local model downloads. Switch to **3D** to follow a large file through its parent folders. Each layer has its own size scale.
+Leech draws the disk as it scans. Larger tiles use more space. Red shows folders worth a closer look, such as build output, package caches and local model downloads. On macOS, switch to **3D** to follow a large file through its parent folders. Each layer has its own size scale.
 
 ![Leech showing the path from a sample workspace to node_modules](docs/leech.png)
 
 ## Build and run
+
+### macOS
 
 Use an Apple silicon Mac with macOS 15 or later, Xcode Command Line Tools 16.3 or later and [Blood](https://blood-lang.org). The project pins Blood 0.0.20 and the UI library revision.
 
@@ -17,16 +19,41 @@ blood build leech.main --release -o leech
 ./leech "$HOME"
 ```
 
-Pass a folder to limit the scan. Use `./leech /` for **This Mac**. macOS can restrict access to some folders. Leech reports skipped folders. Press **⌘R** to rescan.
+### Linux
+
+Needs Clang 19 or newer, a Vulkan driver, `wgpu-native` v29 in `/usr/local`, and the development packages for Wayland, XCB, xkbcommon, FreeType, HarfBuzz, Fontconfig and D-Bus. On Ubuntu:
+
+```sh
+sudo apt install clang libwayland-dev libxcb1-dev libxcb-randr0-dev libxcb-render0-dev \
+  libxkbcommon-dev libfreetype-dev libharfbuzz-dev libfontconfig-dev libdbus-1-dev
+# unpack the wgpu-linux-x86_64-release.zip from https://github.com/gfx-rs/wgpu-native/releases/tag/v29.0.1.1
+sudo cp -r include/webgpu /usr/local/include/ && sudo cp lib/libwgpu_native.so /usr/local/lib/
+```
+
+Point `BLOOD_CC` at a clang wrapper when the headers or libraries live outside the system paths the compiler trusts (see `docs/linux-build.md` for a wrapper and a build without root), then:
+
+```sh
+blood pkg fetch
+blood build leech.main --release -o leech
+./leech "$HOME"        # or ./leech / for the whole machine
+./leech "$HOME" --time  # print scan statistics without a window
+```
+
+`gio trash` (GLib) moves folders to the Trash; `trash-put` from trash-cli is the fallback. Reveal uses `org.freedesktop.FileManager1` over D-Bus, then `xdg-open`.
+
+The UI library on Linux needs Clang 19+, a Vulkan driver, `wgpu-native` v29 and the headers above. On a machine without them, `blood test` still runs headless.
 
 ## Find and review folders
 
 - Search by path or category. Combine categories with size and age filters. **Matches only** resizes the map to show the results.
-- Click a folder to inspect it. Use **Reveal** to check it in Finder.
-- In **Cleanup**, check multiple folders across pages. In 3D, open **Review folders** first. Select **Review** to see the paths and combined size. Use **Back** to edit the selection.
-- Click **This Mac** to clear the file trace and return to the root. Drag the 3D map to turn it.
 
-**Check each path before you move it.** Leech uses file and folder names to identify cleanup candidates. A match can still contain files you need. The confirmation moves the selected folders to the macOS Trash. Each move can succeed or fail independently. Leech never empties the Trash. The size estimate can differ from the space you recover.
+- Click a folder to inspect it. Use **Reveal** to check it in your file manager (Finder on macOS).
+
+- In **Cleanup**, check multiple folders across pages. In 3D, open **Review folders** first. Select **Review** to see the paths and combined size. Use **Back** to edit the selection.
+
+- Click **This Computer** (`This Mac` on macOS) to clear the file trace and return to the root. Drag the 3D map to turn it.
+
+**Check each path before you move it.** Leech uses file and folder names to identify cleanup candidates. A match can still contain files you need. The confirmation moves the selected folders to the desktop Trash. Each move can succeed or fail independently. Leech never empties the Trash. The size estimate can differ from the space you recover.
 
 ## Git worktrees
 
@@ -41,5 +68,12 @@ blood lint
 ```
 
 Run `./leech "$HOME" --time` to print scan statistics without opening a window. The optional `--render` mode writes raw BGRA frames to standard output. Use sample folders for recordings because paths and file names are visible.
+
+Linux differences from the macOS build:
+
+- The map is flat tiles: the UI library has no custom material pipeline on Linux yet, so the liquid shaders and the 3D cutaway stay off.
+- Cleanup uses the freedesktop.org Trash through `gio trash` or `trash-put` instead of macOS Trash.
+- Mount points other than the scanned root are skipped, the same way the macOS build skips other volumes.
+- The scanner reads `getdents64` names plus one `statx(2)` per entry; APFS clones have no Linux counterpart, so hard links are the only shared blocks.
 
 [MIT license](LICENSE)

@@ -1,7 +1,8 @@
 /// Draws the window.
 namespace leech
 
-/// Room for the window buttons of macOS, next to the path.
+/// Room for the window buttons of macOS, next to the path. Kept on every platform so the
+/// header reads the same.
 priv const BUTTONS_W: f32 = 88.0
 priv const BG: u32 = 0x0b0809
 priv const BONE: u32 = 0xf4eae4
@@ -9,9 +10,18 @@ priv const FRESH: u32 = 0xd8152d
 priv const DEEP: u32 = 0x4a0410
 priv const SOLID: u32 = 0x1a1416
 priv const LIFTED: u32 = 0x2a2123
-/// New York, which macOS keeps out of the list of font families.
+/// The serif of the numbers: New York on macOS, DejaVu Serif on Linux.
 pub const SERIF: u8 = ui.FACE_USER
-pub const SERIF_FILE: str = "/System/Library/Fonts/NewYork.ttf"
+pub const SERIF_FILE: str = "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf"
+
+/// What the root of the path is called.
+fn whole_label() -> str { if std.os.linux() { "This Computer" } else { "This Mac" } }
+
+/// Why some folders are missing from the totals.
+fn denied_note(n: u64) -> str {
+    if std.os.linux() { "The kernel would not list ${count_text(n)} folders. Check their permissions." }
+    else { "macOS kept ${count_text(n)} folders private. Full Disk Access shows them." }
+}
 
 priv fn ink(rgb: u32, alpha: f32) -> ui.Color { ui.Color.from_rgb(rgb, alpha) }
 
@@ -139,7 +149,7 @@ priv fn path_links(a: App, mut v: ui.View<Msg>, w: f32) {
     let visible = std.num.min(chain.len(), std.num.max(2u64, (w / 122.0).to_u64()))
     let each = (w - 12.0) / visible.to_f32() - 26.0
     let face = ui.Font.sized(size, ui.FACE_SEMIBOLD)
-    let root = if a.whole { "This Mac" } else if a.place == "~" { "~" } else { a.disk.name(0) }
+    let root = if a.whole { whole_label() } else if a.place == "~" { "~" } else { a.disk.name(0) }
     v.button_styled("root", if a.whole { root } else { fit(mut v, root, each, face, .Middle) }, link, .Go(0))
     let first = chain.len() - visible + 1
     for i in first..chain.len() {
@@ -186,15 +196,17 @@ priv fn vessels(a: App, mut v: ui.View<Msg>, cs: [Cell], from: ui.Rect, to: ui.R
         if k < 0.01 || !on_map(r, full) { continue }
         let _ = v.paint_rect(vessel_mark(c, r, k, a.hover == Option.Some(c.top) && c.node != REST, a.picked == Option.Some(c.node), a.time))
     }
-    for c in cs {
-        if c.group || c.level < 0.12 || c.at.w * c.at.h < 700.0 { continue }
-        let r = carry(c.at, from, to)
-        if !on_map(r, full) { continue }
-        let size = std.num.min(1.0, std.num.min(r.w, r.h) / 90.0)
-        let _ = v.paint_rect(halo_mark(r, alpha * c.seen * (0.25 + 0.75 * std.num.min(c.level, 1.0)) * (0.30 + 0.70 * size), false))
-    }
-    for c in cs {
-        if a.picked == Option.Some(c.node) { let _ = v.paint_rect(halo_mark(carry(c.at, from, to), alpha * 0.6, true)) }
+    if LIQUID {
+        for c in cs {
+            if c.group || c.level < 0.12 || c.at.w * c.at.h < 700.0 { continue }
+            let r = carry(c.at, from, to)
+            if !on_map(r, full) { continue }
+            let size = std.num.min(1.0, std.num.min(r.w, r.h) / 90.0)
+            let _ = v.paint_rect(halo_mark(r, alpha * c.seen * (0.25 + 0.75 * std.num.min(c.level, 1.0)) * (0.30 + 0.70 * size), false))
+        }
+        for c in cs {
+            if a.picked == Option.Some(c.node) { let _ = v.paint_rect(halo_mark(carry(c.at, from, to), alpha * 0.6, true)) }
+        }
     }
     for c in cs {
         if c.group && !c.head || !c.group && (c.at.w < 46.0 || c.at.h < 22.0) { continue }
@@ -267,7 +279,7 @@ priv fn foot(a: App, mut v: ui.View<Msg>, w: f32) {
             v.text("trace", fit(mut v, hint, w - 334.0, ui.Font.sized(12.0, ui.FACE_MEDIUM), .Front), font(mut v, 12.0, ui.FACE_MEDIUM, 0.86))
             return
         }
-        let left = if a.disk.denied > 0 && !a.reading { "macOS kept ${count_text(a.disk.denied)} folders private. Full Disk Access shows them." } else { "Red is what your tools can build or download again." }
+        let left = if a.disk.denied > 0 && !a.reading { denied_note(a.disk.denied) } else { "Red is what your tools can build or download again." }
         let right = if a.reading { "" } else { "${count_text(a.disk.files)} files in ${fixed(a.took.to_f64(), 1)} s" }
         // Describe the same target that a click opens.
         if a.filters.trees { left = "Worktree sizes include source files. Review each one." }
@@ -622,7 +634,8 @@ priv fn card(a: App, d: Disk, node: u32, mut v: ui.View<Msg>, w: f32) {
                 let text = if a.reading { "Scanning…" } else if a.busy { "Moving…" } else if a.armed { "Confirm move to Trash" } else { "Move to Trash" }
                 v.button_box("drain", text, .Fixed(w - 34.0 - 84.0), .Fixed(34.0), red, .Drain)
             }
-            v.button_box("reveal", if can_trash { "Reveal" } else { "Show in Finder" }, .Fixed(if can_trash { 76.0 } else { w - 34.0 }), .Fixed(34.0), plain, .Reveal)
+            let reveal = if can_trash { "Reveal" } else if std.os.linux() { "Show in Folder" } else { "Show in Finder" }
+            v.button_box("reveal", reveal, .Fixed(if can_trash { 76.0 } else { w - 34.0 }), .Fixed(34.0), plain, .Reveal)
         }
     }
 }
@@ -738,7 +751,7 @@ priv fn cutaway(a: App, mut v: ui.View<Msg>, full: ui.Rect) {
         let m = a.plane(i)
         let layer: view Layer = a.flow.layers[i]
         let y = m.at.y + m.at.h * 0.5 - 30.0
-        let name = if layer.root == 0 && a.whole { "This Mac" } else { a.disk.name(layer.root) }
+        let name = if layer.root == 0 && a.whole { whole_label() } else { a.disk.name(layer.root) }
         flow_text(mut v, "LEVEL 0${i + 1}", 4.0, y, name_width, 10.5, 0xff7782)
         flow_text(mut v, name, 4.0, y + 18.0, name_width, 14.0, BONE)
         flow_text(mut v, size_text(if a.matches_only { a.disk.bloat(layer.root) } else { a.disk.bytes(layer.root) }), 4.0, y + 39.0, name_width, 12.0, 0xcaa7ac)

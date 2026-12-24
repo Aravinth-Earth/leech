@@ -7,77 +7,11 @@ priv const BIG_FILE: u64 = 1_000_000
 /// More threads than this wait for each other in the file system instead of reading.
 priv const MAX_WORKERS: u64 = 8
 priv const CHUNK: u64 = 256 * 1024
-/// The contents are in the cloud. To list the folder would download it.
-priv const DATALESS: u32 = 0x4000_0000
 
-/// What `getattrlistbulk(2)` must return for every entry of a folder, as bits of `<sys/attr.h>`.
-@repr(C) @derive(Copy) priv struct Want {
-    groups: u16 = 5
-    reserved: u16 = 0
-    /// Returned attributes, error, name, object type, modification time, flags and inode.
-    common: u32 = 0xA204_0409
-    volume: u32 = 0
-    /// Mount status.
-    dir: u32 = 0x4
-    /// Link count and allocated size.
-    file: u32 = 0x5
-    /// Clone ID and the number of clones.
-    more: u32 = 0x1100
-}
-
-/// Do not follow links, and allow the attributes in `Want.more`.
-priv const OPTIONS: u64 = 0x21
-
-/// Lists a folder with sizes and times, hundreds of entries per call.
-pub shareable extern service Folder {
-    priv fn read_some(fd: i32, mut want: Want, mut out: [u8], options: u64) -> i32 fails { std.os.Errno } = "getattrlistbulk"
-}
-
-/// One entry of a folder. Its name is `raw[name_at..name_end]`.
-priv struct Entry {
-    end: u64
-    name_at: u64 = 0
-    name_end: u64 = 0
-    regular: bool = false
-    dir: bool = false
-    /// Something else is mounted here.
-    mounted: bool = false
-    flags: u32 = 0
-    ino: u64 = 0
-    links: u32 = 1
-    clone_id: u64 = 0
-    clones: u32 = 0
-    bytes: u64 = 0
-    modified: u32 = 0
-}
-
-/// Decodes the entry at `at`: its length, five words that say which attributes follow, then those
-/// attributes in the order of their bits.
-priv fn entry_at(raw: [u8], at: u64) -> Entry {
-    let e = Entry { end: at + std.bytes.load_u32_le(raw, at).to_u64() }
-    let common = std.bytes.load_u32_le(raw, at + 4)
-    let dir = std.bytes.load_u32_le(raw, at + 12)
-    let file = std.bytes.load_u32_le(raw, at + 16)
-    let more = std.bytes.load_u32_le(raw, at + 20)
-    let q = at + 24
-    if (common & 0x2000_0000) != 0 { q += 4 }
-    if (common & 0x1) != 0 {
-        e.name_at = q + std.bytes.load_u32_le(raw, q).to_u64()
-        // The length counts the NUL at the end.
-        e.name_end = e.name_at + std.bytes.load_u32_le(raw, q + 4).to_u64().saturating_sub(1)
-        q += 8
-    }
-    if (common & 0x8) != 0 { let kind = std.bytes.load_u32_le(raw, q); e.regular = kind == 1; e.dir = kind == 2; q += 4 }
-    if (common & 0x400) != 0 { e.modified = std.num.clamp(std.bytes.load_u64_le(raw, q).to_i64(), 0, 0xFFFF_FFFF).to_u32(); q += 16 }
-    if (common & 0x4_0000) != 0 { e.flags = std.bytes.load_u32_le(raw, q); q += 4 }
-    if (common & 0x200_0000) != 0 { e.ino = std.bytes.load_u64_le(raw, q); q += 8 }
-    if (dir & 0x4) != 0 { e.mounted = std.bytes.load_u32_le(raw, q) != 0; q += 4 }
-    if (file & 0x1) != 0 { e.links = std.bytes.load_u32_le(raw, q); q += 4 }
-    if (file & 0x4) != 0 { e.bytes = std.num.max(std.bytes.load_u64_le(raw, q).to_i64(), 0).to_u64(); q += 8 }
-    if (more & 0x100) != 0 { e.clone_id = std.bytes.load_u64_le(raw, q); q += 8 }
-    if (more & 0x1000) != 0 { e.clones = std.bytes.load_u32_le(raw, q) }
-    e
-}
+/// What `statx(2)` asks for: type, link count, inode, allocated size and modification time.
+priv const STATX_MASK: u32 = std.os.STATX_LITE_MTIME
+/// Do not follow a symlink, and take what the kernel already knows instead of asking the volume.
+priv const STATX_FLAGS: i32 = std.os.AT_SYMLINK_NOFOLLOW | std.os.AT_STATX_DONT_SYNC
 
 pub const NONE: u32 = 0xFFFF_FFFF
 
@@ -103,8 +37,7 @@ priv struct Work { id: u32, path: std.bytes.Bytes }
 /// A subfolder, or a file large enough for a node.
 @derive(Copy) priv struct Kid { id: u32, name_at: u32, name_len: u16, dir: bool, bytes: u64, newest: u32 }
 
-/// A file with several names, or one of several clones that share their blocks. The space exists
-/// once, so only the first one found counts.
+/// A file with several names. The space exists once, so only the first one found counts.
 @derive(Copy) priv struct Link { shared: u64, id: u32, bytes: u64 }
 
 pub struct Batch { listed: Vec<Listed>, kids: Vec<Kid>, links: Vec<Link>, names: std.bytes.Bytes }
@@ -138,7 +71,7 @@ pub fn Scan.close(move s: Scan) {
 pub fn Scan.cancel(s: Scan) { s.stop.store(true, .Release) }
 
 /// Lists everything below `root` and returns when all of it is in the channel.
-pub fn Scan.run(s: Scan, root: str) needs { std.tasks.Tasks, std.os.Libc, Folder } {
+pub fn Scan.run(s: Scan, root: str) needs { std.tasks.Tasks, std.os.Libc } {
     s.open.store(1, .Release)
     let path = std.bytes.Bytes.with_capacity(root.len())
     path.push_str(root)
@@ -163,7 +96,7 @@ pub fn Scan.merge_into(s: Scan, mut d: Disk, budget_ns: u64) -> bool {
     }
 }
 
-priv fn list_all(s: Scan) needs { std.os.Libc, Folder } {
+priv fn list_all(s: Scan) needs { std.os.Libc } {
     let mine: Vec<Work> = []
     let buf = std.bytes.Bytes.zeroed(CHUNK)
     let out = Batch.new()
@@ -204,28 +137,35 @@ priv fn Scan.send(s: Scan, mut out: Batch) {
     let _ = s.found.send(move full)
 }
 
-/// Lists one folder into `out` and puts its subfolders on `mine`.
-priv fn Scan.list(s: Scan, job: Work, mut buf: std.bytes.Bytes, mut mine: Vec<Work>, mut out: Batch) needs { std.os.Libc, Folder } {
+/// Lists one folder into `out` and puts its subfolders on `mine`. `getdents64` hands over the
+/// names, and one `statx(2)` per entry answers kind, allocated size, link count, inode and time.
+priv fn Scan.list(s: Scan, job: Work, mut buf: std.bytes.Bytes, mut mine: Vec<Work>, mut out: Batch) needs { std.os.Libc } {
     let me = Listed { id: job.id, loose: 0, files: 0, newest: 0, marks: 0, kids_at: out.kids.len().to_u32(), links_at: out.links.len().to_u32() }
     try {
         let dir = std.os.DirFd.open_path_bytes(job.path.view_of(), false)?
         defer std.os.DirFd.close_quiet(move dir)
+        // The device this folder lives on. A subfolder on another device is a mount point.
+        let here: std.os.StatxBuf = std.os.zero_statx()
+        let known_dev = try { dir.statx_self(std.os.STATX_INO, mut here)?; true } catch { std.os.Errno { .. } => false }
+        let dev = here.dev()
+        let cur: std.os.DirCursor = std.os.DirCursor.new()
         loop {
-            let want = Want {}
-            let n = { let into: [u8] = buf.slice_mut(0, CHUNK); Folder.read_some(dir.raw_fd(), mut want, mut into, OPTIONS)? }
-            if n <= 0 { break }
-            let raw: [u8] = buf.view_of()
-            let at: u64 = 0
-            for _ in 0..n.to_u64() {
-                let e = entry_at(raw, at)
-                at = e.end
-                if e.name_end == e.name_at { continue }
-                let name = raw[e.name_at..e.name_end]
+            if !cur.read_chunk(dir, mut buf, CHUNK)? { break }
+            loop {
+                let next = cur.next_in_chunk(buf)?
+                let .Some(ent) = next else { break }
+                let name = buf.view_range(ent.name_off, ent.name_off + ent.name_len)
+                let stx: std.os.StatxBuf = std.os.zero_statx()
+                let seen = try { dir.statx_in(buf, ent.name_off, ent.name_len, STATX_FLAGS, STATX_MASK, mut stx)?; true } catch { std.os.Errno { .. } => false }
+                if !seen { continue }
+                let kind = stx.mode & 0xF000
+                let is_dir = kind == 0x4000
+                let is_reg = kind == 0x8000
                 let mark = mark_of(name)
                 me.marks = me.marks | mark
-                if mark == GIT && e.regular && (e.flags & DATALESS) == 0 && linked_tree(dir) { me.marks = me.marks | LINKED }
-                if e.dir {
-                    if e.mounted || (e.flags & DATALESS) != 0 { continue }
+                if mark == GIT && is_reg && linked_tree(dir) { me.marks = me.marks | LINKED }
+                if is_dir {
+                    if known_dev && stx.dev() != dev { continue }
                     let id = s.next_id.fetch_add(1, .Relaxed)
                     out.add_kid(id, name, true, 0, 0)
                     let path = std.bytes.Bytes.with_capacity(job.path.len() + name.len + 1)
@@ -235,17 +175,18 @@ priv fn Scan.list(s: Scan, job: Work, mut buf: std.bytes.Bytes, mut mine: Vec<Wo
                     mine.push(Work { id, path })
                     continue
                 }
+                let modified = std.num.clamp(stx.mtime_sec, 0, 0xFFFF_FFFF).to_u32()
                 me.files += 1
-                me.newest = std.num.max(me.newest, e.modified)
-                let shared = e.links > 1 || e.clones > 1
+                me.newest = std.num.max(me.newest, modified)
+                // Allocated bytes on disk, in 512-byte blocks, like `du` counts them.
+                let bytes = stx.blocks * 512
+                let shared = stx.nlink > 1
                 let id = job.id
-                if e.bytes >= BIG_FILE {
+                if bytes >= BIG_FILE {
                     id = s.next_id.fetch_add(1, .Relaxed)
-                    out.add_kid(id, name, false, if shared { 0 } else { e.bytes }, e.modified)
-                } else if !shared { me.loose += e.bytes }
-                // Inodes and clone IDs come from the same counter of the volume. A file's first
-                // clone ID is its inode, so the two never name different files.
-                if shared && e.bytes > 0 { out.links.push(Link { shared: if e.clones > 1 { e.clone_id } else { e.ino }, id, bytes: e.bytes }) }
+                    out.add_kid(id, name, false, if shared { 0 } else { bytes }, modified)
+                } else if !shared { me.loose += bytes }
+                if shared && bytes > 0 { out.links.push(Link { shared: stx.ino, id, bytes }) }
             }
         }
     } catch { std.os.Errno { .. } => me.denied = true }
@@ -265,7 +206,7 @@ fn Batch.add_kid(mut b: Batch, id: u32, name: [u8], dir: bool, bytes: u64, newes
 priv const LINKED: u16 = 1024
 priv fn linked_tree(dir: std.os.DirFd) -> bool needs { std.os.Libc } {
     try {
-        let file = dir.open_at_bytes(".git", std.os.o_nofollow() | 4, 0)? // Darwin O_NONBLOCK
+        let file = dir.open_at_bytes(".git", std.os.O_RDONLY | std.os.o_nofollow(), 0)?
         defer std.os.close_quiet(move file)
         let bytes = std.bytes.Bytes.zeroed(4096)
         let n = { let buf: [u8] = bytes.slice_mut(0, 4096); file.read(mut buf)? }
