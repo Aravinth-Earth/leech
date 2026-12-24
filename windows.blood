@@ -69,7 +69,7 @@ fn Scan.list_windows(s: Scan, job: Work, mut me: Listed, mut mine: Vec<Work>, mu
                 }
             }
         }
-        if Folder.next_file(handle, mut data) == 0 { me.denied = Folder.last_error() != 18; break }
+        if Folder.next_file(handle, mut data) == 0 { me.denied = me.denied || Folder.last_error() != 18; break }
         continue()
     }
 }

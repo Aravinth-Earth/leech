@@ -55,3 +55,7 @@ try {
 } finally {
     if (!$app.HasExited) { $app.Kill() }
 }
+# An NTFS filename can contain a UTF-16 code unit that cannot be displayed as UTF-8.
+[IO.File]::WriteAllBytes([IO.Path]::Combine($sample, "omitted-$([char]0xD800)"), [byte[]]::new(1))
+Invoke-LeechTest '--time' "$ir/partial.txt"
+if ((Get-Content "$ir/partial.txt" -Raw) -notmatch '\b1 private,') { throw 'A skipped filename must mark its folder incomplete' }
