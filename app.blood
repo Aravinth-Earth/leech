@@ -14,7 +14,7 @@ priv const EBB: f32 = 0.95
 /// While the disk is read, the map is laid out again this often, in seconds.
 priv const REFRESH: f32 = 0.16
 
-pub enum Job { Scan, Check { node: u32, path: str, online: bool }, Trash { node: u32, path: str }, Reveal { path: str } }
+pub enum Job { Scan, Check { node: u32, path: str, online: bool }, Trash { node: u32, path: str, identity: FolderId }, Reveal { path: str } }
 pub enum Done { Checked { node: u32, review: Review }, Trashed { node: u32, problem: str } }
 
 @derive(Eq) pub enum Msg {
@@ -464,7 +464,7 @@ pub fn App.act(mut a: App, msg: Msg) {
             if !a.armed { a.armed = true; return }
             a.armed = false
             a.busy = true
-            a.jobs.push(.Trash { node: it.node, path: a.disk.path(it.node) })
+            a.jobs.push(a.disk.trash_job(it.node))
         }
         .Reveal => {
             let .Some(node) = a.picked else { return }

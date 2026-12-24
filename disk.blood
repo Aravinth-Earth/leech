@@ -1,6 +1,8 @@
 /// The tree of a disk with its bloat marked, complete or still growing.
 namespace leech
 
+@derive(Copy) pub struct FolderId { device: u64 = 0, ino: u64 = 0, seconds: u32 = 0, nanos: u32 = 0 }
+
 @derive(Copy) pub struct Node {
     /// Bytes in and below the node.
     bytes: u64 = 0
@@ -27,6 +29,7 @@ priv const INSIDE: u8 = 4
 
 /// One folder that can go.
 @derive(Copy) pub struct Item {
+    identity: FolderId = FolderId {}
     node: u32
     kind: Kind
     /// Unix seconds of the last change to the project around it, or to the folder itself if that is later.
@@ -100,7 +103,7 @@ priv fn Disk.add_folder(mut d: Disk, b: Batch, l: Listed) -> bool {
         }
     }
     if l.denied { d.denied += 1 }
-    if i != 0 { d.judge(l.id) }
+    if i != 0 { d.judge(l.id, l.identity) }
     let role = d.nodes[i].role
     let inside = role == BLOAT || role == INSIDE
     let sum = l.loose
@@ -126,7 +129,7 @@ priv fn Disk.add_folder(mut d: Disk, b: Batch, l: Listed) -> bool {
 }
 
 /// Decides what a folder is, now that the names in it are known.
-priv fn Disk.judge(mut d: Disk, node: u32) {
+priv fn Disk.judge(mut d: Disk, node: u32, identity: FolderId) {
     let i = node.to_u64()
     if d.nodes[i].role == INSIDE { return }
     // Git metadata is never a project directory to clean inside.
@@ -140,7 +143,7 @@ priv fn Disk.judge(mut d: Disk, node: u32) {
     if classify(name, d.name(p), grand, d.nodes[i].marks, d.nodes[p.to_u64()].marks, project) is .Some(kind) {
         d.nodes[i].role = BLOAT
         d.owner.insert(node, d.items.len().to_u32())
-        d.items.push(Item { node, kind })
+        d.items.push(Item { node, kind, identity })
         d.sums[kind.ix()].count += 1
     } else { d.nodes[i].role = if holds_projects(name, d.nodes[i].marks, project) { PROJECT } else { SYSTEM } }
 }

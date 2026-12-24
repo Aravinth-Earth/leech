@@ -735,3 +735,43 @@ test "Windows uses the selected drive, normalizes separators and skips links and
     assert classify("packages", ".nuget", "me", 0, 0, false) == Option.Some(Kind.Packages)
     assert classify("go-build", "Local", "AppData", 0, 0, false) == Option.Some(Kind.Go)
 }
+
+test "cleanup checks the scanned directory identity before moving a path" {
+    provide { std.sys.Host, std.os.Libc, Folder, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let dir = std.r#test.TempDir.with_prefix("leech")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = dir.path()
+        put("$root/.next/file")?
+        let d = read_disk(root)
+        assert d.items.len() == 1
+        let single = App { place: root.clone(), disk: read_disk(root) }
+        single.act(.Pick(single.disk.items[0].node))
+        single.act(.Drain)
+        single.act(.Drain)
+        let job = single.jobs[0]
+        let .Trash { path, identity, .. } = job else { assert false; return }
+        assert same_folder(path, identity)
+        assert !same_folder(path, FolderId {})
+        assert !same_folder(path, FolderId { device: identity.device + 1, ..identity })
+        assert !same_folder(path, FolderId { ino: identity.ino + 1, ..identity })
+        assert !same_folder(path, FolderId { nanos: identity.nanos + 1, ..identity })
+        let a = App { place: root.clone(), disk: move d }
+        let node = a.disk.items[0].node
+        a.act(.ToggleFolder(node))
+        a.act(.ReviewBulk)
+        a.act(.MoveBulk)
+        assert a.jobs[0] is .Trash { identity: bulk_id, .. } && same_folder(path, bulk_id)
+        put("$root/.next/new-file")?
+        assert !same_folder(path, identity)
+        let fresh = read_disk(root)
+        let identity = fresh.items[0].identity
+        assert same_folder(path, identity)
+        assert run_tool("mv", [path.clone(), "$root/previous"]) == ""
+        assert !same_folder(path, identity)
+        assert run_tool("ln", ["-s", "$root/previous", path.clone()]) == ""
+        assert !same_folder(path, identity)
+        assert run_tool("mv", [path.clone(), "$root/link"]) == ""
+        put("$root/.next/new-data")?
+        assert !same_folder(path, identity)
+    }
+}

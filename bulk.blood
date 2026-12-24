@@ -9,6 +9,11 @@ struct Bulk {
     moved: u64 = 0
 }
 
+fn Disk.trash_job(d: Disk, node: u32) -> Job {
+    let identity = if d.item_at(node) is .Some(ix) { d.items[ix].identity } else { FolderId {} }
+    .Trash { node, path: d.path(node), identity }
+}
+
 fn Disk.can_trash(d: Disk, node: u32) -> bool {
     if std.os.target_os() == 2 { return false }
     let .Some(ix) = d.item_at(node) else { return false }
@@ -47,7 +52,7 @@ fn App.move_folders(mut a: App) {
     a.bulk.pending = a.bulk.nodes.len()
     a.bulk.failed = 0
     a.bulk.moved = 0
-    for node in a.bulk.nodes { a.jobs.push(.Trash { node, path: a.disk.path(node) }) }
+    for node in a.bulk.nodes { a.jobs.push(a.disk.trash_job(node)) }
 }
 
 /// The worker sends one result per folder. Leave failures on disk and update the

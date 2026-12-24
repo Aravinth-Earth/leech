@@ -82,8 +82,19 @@ fn space_of(root: str) -> Space needs { Volume } {
     Space { total: block * std.bytes.load_u64_le(bytes, 8), free: block * std.bytes.load_u64_le(bytes, 24) }
 }
 
+/// Compare the final path without following a replacement symlink. A pathname
+/// can still change between this check and the external Trash command.
+fn same_folder(path: str, identity: FolderId) -> bool needs { std.os.Libc } {
+    if identity.device == 0 || identity.ino == 0 { return false }
+    let st = std.sys.zero_stat()
+    if std.os.lstat_code(path, mut st) != 0 || (std.sys.stat_mode(st) & 0xF000) != 0x4000 { return false }
+    let modified = std.sys.stat_mtime(st)
+    std.sys.stat_dev(st) == identity.device && std.sys.stat_ino(st) == identity.ino &&
+        modified.sec == identity.seconds.to_i64() && modified.nsec == identity.nanos.to_i64()
+}
+
 /// Runs the slow desktop tools away from the window's thread.
-fn work_off(jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) needs { std.sys.Process, std.sys.Fs } {
+fn work_off(jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) needs { std.sys.Process, std.sys.Fs, std.os.Libc } {
     loop {
         let job = try { jobs.recv()? } catch { std.sync.ChannelClosed {} => return }
         match move job {
@@ -92,8 +103,11 @@ fn work_off(jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) needs 
                 let review = review_tree(usual_path(path), online)
                 let _ = results.try_send(.Checked { node, review })
             }
-            .Trash { node, path } => {
-                let problem = if std.os.target_os() == 2 { "Use File Explorer to review this folder." } else { trash_path(path) }
+            .Trash { node, path, identity } => {
+                let target = usual_path(path)
+                let problem = if std.os.target_os() == 2 { "Use File Explorer to review this folder." }
+                    else if same_folder(target, identity) { trash_path(target) }
+                    else { "Folder changed or inaccessible. Rescan before cleanup." }
                 let _ = results.try_send(.Trashed { node, problem })
             }
             .Reveal { path } => {
@@ -106,8 +120,8 @@ fn work_off(jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) needs 
     }
 }
 
-fn trash_path(path: str) -> str needs { std.sys.Process, std.sys.Fs } {
-    if std.os.target_os() == 1 { return run_tool("/usr/bin/trash", [usual_path(path)]) }
+fn trash_path(path: str) -> str needs { std.sys.Process } {
+    if std.os.target_os() == 1 { return run_tool("/usr/bin/trash", [path.clone()]) }
     if !std.os.linux() { return "Trash is not supported on this platform" }
     // Disk.path uses display names. A replacement character may stand for an invalid UTF-8
     // byte, so the path could name a different file that must not be moved to the trash.

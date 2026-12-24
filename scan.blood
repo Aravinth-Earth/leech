@@ -16,8 +16,8 @@ priv const MOUNT_ROOT: u64 = 0x2000
 @repr(C) @derive(Copy) priv struct Want {
     groups: u16 = 5
     reserved: u16 = 0
-    /// Returned attributes, error, name, object type, modification time, flags and inode.
-    common: u32 = 0xA204_0409
+    /// Returned attributes, error, name, device, object type, modification time, flags and inode.
+    common: u32 = 0xA204_040B
     volume: u32 = 0
     /// Mount status.
     dir: u32 = 0x4
@@ -51,12 +51,14 @@ priv struct Entry {
     /// Something else is mounted here.
     mounted: bool = false
     flags: u32 = 0
+    device: u64 = 0
     ino: u64 = 0
     links: u32 = 1
     clone_id: u64 = 0
     clones: u32 = 0
     bytes: u64 = 0
     modified: u32 = 0
+    nanos: u32 = 0
 }
 
 /// Never offer to move a cache across a mount or containing offline data.
@@ -79,8 +81,13 @@ priv fn entry_at(raw: [u8], at: u64) -> Entry {
         e.name_end = e.name_at + std.bytes.load_u32_le(raw, q + 4).to_u64().saturating_sub(1)
         q += 8
     }
+    if (common & 0x2) != 0 { e.device = std.bytes.load_u32_le(raw, q).to_u64(); q += 4 }
     if (common & 0x8) != 0 { let kind = std.bytes.load_u32_le(raw, q); e.regular = kind == 1; e.dir = kind == 2; q += 4 }
-    if (common & 0x400) != 0 { e.modified = seconds(std.bytes.load_u64_le(raw, q).to_i64()); q += 16 }
+    if (common & 0x400) != 0 {
+        e.modified = seconds(std.bytes.load_u64_le(raw, q).to_i64())
+        e.nanos = std.bytes.load_u32_le(raw, q + 8)
+        q += 16
+    }
     if (common & 0x4_0000) != 0 { e.flags = std.bytes.load_u32_le(raw, q); q += 4 }
     if (common & 0x200_0000) != 0 { e.ino = std.bytes.load_u64_le(raw, q); q += 8 }
     if (dir & 0x4) != 0 { e.mounted = std.bytes.load_u32_le(raw, q) != 0; q += 4 }
@@ -94,10 +101,11 @@ priv fn entry_at(raw: [u8], at: u64) -> Entry {
 pub const NONE: u32 = 0xFFFF_FFFF
 
 /// A folder to list.
-priv struct Work { id: u32, path: std.bytes.Bytes }
+priv struct Work { id: u32, path: std.bytes.Bytes, identity: FolderId = FolderId {} }
 
 /// One listed folder. Its own entries are `kids[kids_at..kids_end]` and `links[links_at..links_end]`.
 @derive(Copy) priv struct Listed {
+    identity: FolderId = FolderId {}
     id: u32
     /// Bytes of the small files directly in the folder.
     loose: u64
@@ -219,7 +227,7 @@ priv fn Scan.send(s: Scan, mut out: Batch) {
 
 /// Lists one folder into `out` and puts its subfolders on `mine`.
 priv fn Scan.list(s: Scan, job: Work, mut buf: std.bytes.Bytes, mut mine: Vec<Work>, mut out: Batch) needs { std.os.Libc, Folder } {
-    let me = Listed { id: job.id, loose: 0, files: 0, newest: 0, marks: 0, kids_at: out.kids.len().to_u32(), links_at: out.links.len().to_u32() }
+    let me = Listed { id: job.id, identity: job.identity, loose: 0, files: 0, newest: 0, marks: 0, kids_at: out.kids.len().to_u32(), links_at: out.links.len().to_u32() }
     if std.os.target_os() == 2 {
         s.list_windows(job, mut me, mut mine, mut out)
     } else {
@@ -291,7 +299,7 @@ priv fn linux_entry(dir: std.os.DirFd, dev: u64, buf: std.bytes.Bytes, raw: std.
         return Entry {
             end: 0, regular: kind == 0x8000, dir: kind == 0x4000
             mounted: st.dev() != dev || (st.attributes & MOUNT_ROOT) != 0
-            ino: st.ino, links: st.nlink, bytes: st.blocks * 512, modified: seconds(st.mtime_sec)
+            device: st.dev(), nanos: st.mtime_nsec, ino: st.ino, links: st.nlink, bytes: st.blocks * 512, modified: seconds(st.mtime_sec)
         }
     }
     let fallback = std.sys.zero_stat()
@@ -299,6 +307,7 @@ priv fn linux_entry(dir: std.os.DirFd, dev: u64, buf: std.bytes.Bytes, raw: std.
     let kind = std.sys.stat_mode(fallback) & 0xF000
     Entry {
         end: 0, regular: kind == 0x8000, dir: kind == 0x4000, mounted: std.sys.stat_dev(fallback) != dev
+        device: std.sys.stat_dev(fallback), nanos: std.sys.stat_mtime(fallback).nsec.to_u32()
         ino: std.sys.stat_ino(fallback), links: std.num.min(std.sys.stat_nlink(fallback), 0xFFFF_FFFF).to_u32()
         bytes: std.num.max(std.sys.stat_blocks(fallback), 0).to_u64() * 512, modified: seconds(std.sys.stat_mtime(fallback).sec)
     }
@@ -323,7 +332,8 @@ priv fn Scan.add_entry(s: Scan, job: Work, dir: std.os.DirFd, e: Entry, name: [u
         path.push_bytes(job.path.view_of())
         if path.byte(path.len() - 1) != '/' { path.push_byte('/') }
         path.push_bytes(name)
-        mine.push(Work { id, path })
+        let identity = FolderId { device: e.device, ino: e.ino, seconds: e.modified, nanos: e.nanos }
+        mine.push(Work { id, path, identity })
         return
     }
     me.files += 1
