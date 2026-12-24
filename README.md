@@ -61,7 +61,7 @@ blood build leech.main --release -o leech
 
 The UI library is vendored under `vendor/ui`; this fork adds custom WGSL material slots to its Linux wgpu backend, which the map's liquid shaders use (`vendor/README.md`).
 
-On Wayland compositors that leave decorations to the client (GNOME), Leech draws its own title-bar dots at the left of the header — close, minimize, maximize — and dragging the header moves the window. On X11, KDE, sway and other compositors with server-side decorations, the compositor's title bar is used instead.
+On Wayland compositors that leave decorations to the client (GNOME), Leech draws its own window controls at the right of the header — minimize, maximize, close, as dark circles with light glyphs — and dragging the header moves the window. On X11, KDE, sway and other compositors with server-side decorations, the compositor's title bar is used instead.
 
 ## Find and review folders
 
