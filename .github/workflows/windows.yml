@@ -2,11 +2,13 @@ name: Windows preview
 on:
   workflow_dispatch:
   push:
-    paths:
+    paths: &windows_paths
       - '*.blood'
       - package.lock
       - tools/windows.ps1
       - .github/workflows/windows.yml
+  pull_request:
+    paths: *windows_paths
 
 permissions:
   contents: read
@@ -54,11 +56,13 @@ jobs:
         shell: pwsh
         run: ./tools/windows.ps1
       - uses: actions/upload-artifact@v7.0.2
+        if: github.event_name != 'pull_request'
         with:
           name: leech-windows-x64
           path: dist/
           if-no-files-found: error
       - uses: actions/upload-artifact@v7.0.2
+        if: github.event_name != 'pull_request'
         with:
           name: windows-test-frame
           path: ir-win/frame.bgra
