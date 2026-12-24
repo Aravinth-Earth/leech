@@ -407,6 +407,12 @@ pub fn Scene.vp<Msg>(w: ui.Scene<Msg>) -> ui.Size {
     ui.Size { w: w.slab.v.vw, h: w.slab.v.vh }
 }
 
+/// Returns the pointer position in logical points while it is over the window.
+@budget(max_heap_allocs: 0)
+pub fn Scene.pointer<Msg>(w: ui.Scene<Msg>) -> Option<(f32, f32)> {
+    if w.eph.pointer_x < 0.0 || w.eph.pointer_y < 0.0 { .None } else { .Some((w.eph.pointer_x, w.eph.pointer_y)) }
+}
+
 /// Returns the number of declared nodes in the current scene.
 @budget(max_heap_allocs: 0)
 pub fn Scene.node_count<Msg>(w: ui.Scene<Msg>) -> u64 {

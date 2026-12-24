@@ -935,6 +935,50 @@ test "the frame edges resize a frame-less window and the header still moves it" 
     assert b.want_move && b.want_resize == 0
 }
 
+test "the frame edge shows a resize cursor on a frame-less window" {
+    let a = App { disk: path_disk(), place: "/x" }
+    a.csd = true
+    a.resize(900.0, 640.0)
+    assert frame_cursor(a, .None) is .Default
+    assert frame_cursor(a, .Some((300.0, 300.0))) is .Default
+    assert frame_cursor(a, .Some((898.0, 300.0))) is .ResizeEW
+    assert frame_cursor(a, .Some((2.0, 300.0))) is .ResizeEW
+    assert frame_cursor(a, .Some((300.0, 2.0))) is .ResizeNS
+    assert frame_cursor(a, .Some((300.0, 638.0))) is .ResizeNS
+    assert frame_cursor(a, .Some((898.0, 638.0))) is .ResizeEW
+    assert resize_edges(a, 450.0, 320.0) == 0
+    a.csd = false
+    assert frame_cursor(a, .Some((898.0, 300.0))) is .Default
+}
+
+test "resizing relayouts the flat map and rebuilds the 3D stack" {
+    let a = App { disk: path_disk(), place: "/x" }
+    a.resize(1280.0, 800.0)
+    a.grew(false)
+    a.flow.enabled = true
+    a.act(.Go(3))
+    a.act(.ThreeD(true))
+    let (w0, h0) = a.map_size()
+    assert a.cells.len() > 0 && a.flow.layers.len() == 4
+    let r0 = a.flow.layers[0].tiles[0].rect
+    assert r0.x >= 0.0 && r0.y >= 0.0 && r0.x + r0.w <= w0 && r0.y + r0.h <= h0
+    a.resize(1600.0, 1000.0)
+    let (w1, h1) = a.map_size()
+    assert w1 > w0 && h1 > h0
+    let r1 = a.flow.layers[0].tiles[0].rect
+    assert r1.w * r1.h > r0.w * r0.h && r1.x + r1.w <= w1 && r1.y + r1.h <= h1
+    assert a.flow.layers.len() == 4 && a.flow.layers[0].root == 0 && a.flow.layers[3].root == 3
+    let m = a.plane(0)
+    assert m.at.w > 0.0 && m.at.x >= 0.0 && m.at.x + m.at.w <= w1 + 0.5
+    a.resize(900.0, 640.0)
+    let (w2, h2) = a.map_size()
+    assert w2 < w1 && h2 < h1
+    for c in a.cells { assert c.rect.x >= 0.0 && c.rect.y >= 0.0 && c.rect.x + c.rect.w <= w2 && c.rect.y + c.rect.h <= h2 }
+    assert a.flow.layers.len() == 4
+    let m2 = a.plane(3)
+    assert m2.at.y >= -1.0 && m2.at.y + m2.at.h <= h2 + 1.0
+}
+
 test "the welcome screen drags from its header and resizes from its frame" {
     let a = App { blank: true, place: "", home: "/home/me", disk: Disk.new("", 0) }
     a.csd = true

@@ -282,6 +282,8 @@ fn turn(mut app: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, scan: Scan, j
         if app.want_max { app.want_max = false; let _ = sh.toggle_maximize() }
         if app.want_move { app.want_move = false; let _ = sh.begin_move() }
         if app.want_resize != 0 { let edges = app.want_resize; app.want_resize = 0; let _ = sh.begin_resize(edges) }
+        // A frame-less window shows the resize cursor as the pointer reaches its edge.
+        let _ = sh.set_cursor(frame_cursor(app, scene.pointer()))
         let again = false
         for j in std.mem.replace(mut app.jobs, []) { if j is .Scan { again = true } else { let _ = jobs.try_send(j.clone()) } }
         if again { return true }
