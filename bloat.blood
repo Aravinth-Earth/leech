@@ -51,17 +51,34 @@ priv const MAVEN: u16 = 128
 priv const PODFILE: u16 = 256
 priv const CMAKE_CACHE: u16 = 512
 
+// Bare repositories have no .git child. Require the three markers together.
+priv const GIT_HEAD: u16 = 2048
+priv const GIT_REFS: u16 = 4096
+priv const GIT_OBJECTS: u16 = 8192
+priv const BARE: u16 = GIT_HEAD | GIT_REFS | GIT_OBJECTS
+
 priv fn mark_of(name: [u8]) -> u16 {
     // Runs once per file on the disk, so the length sorts most of them out.
     match name.len {
-        4 => if same(name, ".git") { GIT } else { 0 }
-        7 => if same(name, "pom.xml") { MAVEN } else if same(name, "Podfile") { PODFILE } else { 0 }
+        4 => if ascii_name(name, ".git") { GIT } else if same(name, "HEAD") { GIT_HEAD } else if same(name, "refs") { GIT_REFS } else { 0 }
+        7 => if same(name, "objects") { GIT_OBJECTS } else if same(name, "pom.xml") { MAVEN } else if same(name, "Podfile") { PODFILE } else { 0 }
         10 => if same(name, "Cargo.toml") { CARGO } else if same(name, "pyvenv.cfg") { VENV } else { 0 }
         12 => if same(name, "package.json") { PACKAGE } else if same(name, "pubspec.yaml") { PUBSPEC } else if same(name, "CACHEDIR.TAG") { CACHE_TAG } else if same(name, "build.gradle") { GRADLE } else { 0 }
         14 => if same(name, "CMakeCache.txt") { CMAKE_CACHE } else { 0 }
         16 => if same(name, "build.gradle.kts") { GRADLE } else { 0 }
         _ => 0
     }
+}
+
+/// Protect mixed-case .git names on case-insensitive volumes.
+priv fn ascii_name(raw: [u8], lower: str) -> bool {
+    if raw.len != lower.len() { return false }
+    for i in 0..raw.len {
+        let c = raw[i]
+        let folded = if c >= 65 && c <= 90 { c + 32 } else { c }
+        if folded != lower.byte(i) { return false }
+    }
+    true
 }
 
 priv fn same(raw: [u8], want: str) -> bool {
