@@ -6,7 +6,7 @@
 /// read-only: it gets the .deb link instead.
 namespace leech
 
-pub const VERSION: str = "0.1.1"
+pub const VERSION: str = "0.1.2"
 /// The repository whose releases the updater reads and downloads from.
 pub const RELEASES_REPO: str = "Aravinth-Earth/leech"
 
@@ -64,9 +64,12 @@ priv fn json_field(hay: str, key: str, from: u64) -> Option<str> {
     .None
 }
 
-/// The `browser_download_url` of the asset called `name`, or "".
+/// The `browser_download_url` of the asset called `name`, or "". GitHub's API pretty-prints
+/// `"name": "..."` with a space; a compact `"name":"..."` is accepted too.
 priv fn asset_url(hay: str, name: str) -> str {
-    let at = try { hay.find("\"name\":\"$name\"")? } catch { NotFound {} => return "" }
+    let at = try { hay.find("\"name\":\"$name\"")? } catch {
+        NotFound {} => try { hay.find("\"name\": \"$name\"")? } catch { NotFound {} => return "" }
+    }
     json_field(hay, "browser_download_url", at) ?? ""
 }
 

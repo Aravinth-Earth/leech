@@ -760,3 +760,10 @@ test "SHA256SUMS lines match by file name" {
     assert sums_hash(sums, "leech-0.1.0-linux-x64.tar.gz") == h
     assert sums_hash(sums, "leech-0.2.0-linux-x64.tar.gz") == ""
 }
+
+test "the pretty-printed release JSON yields asset links too" {
+    let body = "{\n  \"tag_name\": \"v0.2.0\",\n  \"assets\": [\n    {\n      \"name\": \"leech-0.2.0-linux-x64.tar.gz\",\n      \"browser_download_url\": \"https://e/t.tgz\"\n    },\n    {\n      \"name\": \"SHA256SUMS.txt\",\n      \"browser_download_url\": \"https://e/S\"\n    }\n  ]\n}"
+    assert json_field(body, "tag_name", 0) == Option.Some("v0.2.0")
+    assert asset_url(body, "leech-0.2.0-linux-x64.tar.gz") == "https://e/t.tgz"
+    assert asset_url(body, "SHA256SUMS.txt") == "https://e/S"
+}
