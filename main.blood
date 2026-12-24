@@ -173,6 +173,14 @@ fn time_scan(root: str, now: u32) -> u8 needs { std.tasks.Tasks, std.os.Libc, st
     0
 }
 
+/// Whether `jobs` asks for a fresh scan (Rescan or a chosen folder). The scanner of the current
+/// session must not be merged into the new disk: its closed channel would mark that disk complete
+/// while it is still empty.
+pub fn restart_queued(jobs: Vec<Job>) -> bool {
+    for j in jobs { if j is .Scan { return true } }
+    false
+}
+
 /// Shows the window and keeps reading the disk until the user closes it.
 fn window(move app: App, jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) -> u8 needs { ui.WindowHost, Skin, Volume, std.tasks.Tasks, std.os.Libc } {
     let (w, h) = (1440.0f32, 900.0f32)
@@ -228,6 +236,9 @@ fn turn(mut app: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, scan: Scan, j
             }
             scene.invalidate()
         }
+        // Rescan or a chosen folder queued a fresh scan: leave this scanner alone; the next
+        // iteration returns and the window opens a session for the new root.
+        if restart_queued(app.jobs) { continue() }
         // Merges for at most a third of a frame, so the map stays smooth while the disk pours in.
         if app.reading {
             app.grew(scan.merge_into(mut app.disk, 5_000_000))

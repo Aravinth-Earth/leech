@@ -668,3 +668,11 @@ test "Open, Home and Computer queue the right job" {
     no_home.act(.Home)
     assert no_home.jobs.is_empty()
 }
+
+test "a queued scan keeps the new disk waiting for its own scanner" {
+    let a = with_item(.Node)
+    a.begin_scan("/", Space {})
+    assert a.reading && restart_queued(a.jobs)
+    a.jobs.clear()
+    assert !restart_queued(a.jobs)
+}
