@@ -30,6 +30,41 @@ test "download caches are found by where they are" {
     assert classify(".Trash", "me", "Users", 0, 0, false) == Option.Some(Kind.Trash)
 }
 
+test "only a regular cache tag with the specified header identifies a cache" {
+    provide { std.sys.Host, std.os.Libc, Folder, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let dir = std.r#test.TempDir.with_prefix("leech")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = dir.path()
+        for name in ["valid", "invalid", "short", "linked", "directory"] { put("$root/$name/data")? }
+        let header = "Signature: 8a477f597d28d172789f06886806bc55\n# cache"
+        let tag: Vec<u8> = []
+        for i in 0..header.len() { tag.push(header.byte(i)) }
+        std.sys.Fs.write("$root/valid/CACHEDIR.TAG", tag)?
+        put("$root/invalid/CACHEDIR.TAG")?
+        std.sys.Fs.write("$root/short/CACHEDIR.TAG", [83, 105, 103])?
+        assert run_tool("ln", ["-s", "$root/valid/CACHEDIR.TAG", "$root/linked/CACHEDIR.TAG"]) == ""
+        std.sys.Fs.make_dir_all("$root/directory/CACHEDIR.TAG")?
+        let d = read_disk(root)
+        assert d.items.len() == 1 && d.name(d.items[0].node) == "valid"
+        let path = "$root/valid/CACHEDIR.TAG"
+        let st = std.sys.zero_stat()
+        assert std.os.lstat_code(path, mut st) == 0
+        let ino = std.sys.stat_ino(st)
+        assert run_tool("mv", [path.clone(), "$root/old-tag"]) == ""
+        let exact: Vec<u8> = []
+        for i in 0..43u64 { exact.push(tag[i]) }
+        std.sys.Fs.write(path, exact)?
+        let folder = std.os.DirFd.open_path_bytes(std.bytes.of_str("$root/valid").view_of(), false)?
+        defer std.os.DirFd.close_quiet(move folder)
+        assert !valid_cache_tag(folder, ino)
+        assert std.os.lstat_code(path, mut st) == 0
+        assert valid_cache_tag(folder, std.sys.stat_ino(st))
+        exact[42] = 0
+        std.sys.Fs.write(path, exact)?
+        assert read_disk(root).items.is_empty()
+    }
+}
+
 test "a cache is called after the app that owns it" {
     let d = Disk.new("/x", 0)
     for i in 0..3u32 {

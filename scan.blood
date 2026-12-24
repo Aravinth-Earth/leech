@@ -308,7 +308,9 @@ priv fn seconds(time: i64) -> u32 { std.num.clamp(time, 0, 0xFFFF_FFFF).to_u32()
 
 priv fn Scan.add_entry(s: Scan, job: Work, dir: std.os.DirFd, e: Entry, name: [u8], mut mine: Vec<Work>, mut out: Batch, mut me: Listed) needs { std.os.Libc } {
     let mark = mark_of(name)
-    me.marks = me.marks | mark
+    if mark != CACHE_TAG || (e.regular && (e.flags & DATALESS) == 0 && valid_cache_tag(dir, e.ino)) {
+        me.marks = me.marks | mark
+    }
     if mark == GIT && e.regular && (e.flags & DATALESS) == 0 && linked_tree(dir) { me.marks = me.marks | LINKED }
     if skip_entry(e) {
         me.skipped = true
@@ -343,18 +345,39 @@ fn Batch.add_kid(mut b: Batch, id: u32, name: [u8], dir: bool, bytes: u64, newes
     b.kids.push(Kid { id, name_at, name_len: name.len.to_u16(), dir, bytes, newest })
 }
 
+// A marker may become a FIFO between enumeration and open.
+priv fn marker_flags() -> i32 {
+    let nonblock: i32 = if std.os.linux() { 0x800 } else if std.os.target_os() == 1 { 4 } else { 0 }
+    std.os.o_nofollow() | nonblock
+}
+
 // A main checkout has a directory. A submodule normally points into modules/.
 // Read at most one small marker, relative to the same directory we just listed.
 priv const LINKED: u16 = 1024
 priv fn linked_tree(dir: std.os.DirFd) -> bool needs { std.os.Libc } {
     try {
-        let nonblock: i32 = if std.os.linux() { 0x800 } else if std.os.target_os() == 1 { 4 } else { 0 } // O_NONBLOCK
-        let file = dir.open_at_bytes(".git", std.os.o_nofollow() | nonblock, 0)?
+        let file = dir.open_at_bytes(".git", marker_flags(), 0)?
         defer std.os.close_quiet(move file)
         let bytes = std.bytes.Bytes.zeroed(4096)
         let n = { let buf: [u8] = bytes.slice_mut(0, 4096); file.read(mut buf)? }
         let line = std.text.from_utf8_lossy(bytes.view_range(0, n)).trim()
         let parts = std.text.replace(line, "\\", "/").split("/")
         line.starts_with("gitdir: ") && parts.len() >= 3 && parts[parts.len() - 2] == "worktrees" && !line.contains("\n")
+    } catch { std.os.Errno { .. } => false }
+}
+
+/// Only the fixed header is significant. See https://bford.info/cachedir/
+priv fn valid_cache_tag(dir: std.os.DirFd, ino: u64) -> bool needs { std.os.Libc } {
+    let header = "Signature: 8a477f597d28d172789f06886806bc55"
+    try {
+        let file = dir.open_at_bytes("CACHEDIR.TAG", marker_flags(), 0)?
+        defer std.os.close_quiet(move file)
+        // Recheck the opened file, since the name can change after enumeration.
+        let st = file.fstat()?
+        if ino == 0 || std.sys.stat_ino(st) != ino || (std.sys.stat_mode(st) & 0xF000) != 0x8000 { return false }
+        if std.os.target_os() == 1 && (std.sys.stat_flags(st) & DATALESS) != 0 { return false }
+        let bytes = std.bytes.Bytes.zeroed(header.len())
+        let n = { let buf: [u8] = bytes.slice_mut(0, header.len()); file.read(mut buf)? }
+        n == header.len() && same(bytes.view_of(), header)
     } catch { std.os.Errno { .. } => false }
 }
