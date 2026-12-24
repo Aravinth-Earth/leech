@@ -82,6 +82,22 @@ test "folders that arrive before their parent wait for it" {
     assert d.path(2) == "/x/f1/f2"
 }
 
+test "skipped mounts and cloud entries protect ancestor caches without counting as denied" {
+    for entry in [Entry { end: 0, dir: true, mounted: true }, Entry { end: 0, dir: true, flags: DATALESS }, Entry { end: 0, regular: true, flags: DATALESS }] {
+        let d = Disk.new("/x", 0)
+        let child = one(2, NONE, 7)
+        child.listed[0].skipped = skip_entry(entry)
+        d.merge(move child)
+        let cache = one(1, 2, 10)
+        cache.listed[0].marks = CACHE_TAG
+        d.merge(move cache)
+        d.merge(one(0, 1, 100))
+        d.finish()
+        assert d.denied == 0 && d.bytes(1) == 17
+        assert d.items.is_empty() && !d.can_trash(1)
+    }
+}
+
 test "a file that shares its blocks counts once" {
     let d = Disk.new("/x", 0)
     d.merge(one(0, 1, 0))
@@ -153,9 +169,9 @@ test "an independent checkout protects the enclosing cache but not its siblings"
         let dir = std.r#test.TempDir.with_prefix("leech")?
         defer std.r#test.TempDir.close_quiet(move dir)
         let root = dir.path()
-        assert run_tool("/usr/bin/git", ["init", "-q", "$root/.next/sub/repo"]) == ""
+        assert run_tool("git", ["init", "-q", "$root/.next/sub/repo"]) == ""
         put("$root/.next/sub/repo/uncommitted.txt")?
-        assert run_tool("/usr/bin/git", ["init", "--bare", "-q", "$root/.turbo/backup.git"]) == ""
+        assert run_tool("git", ["init", "--bare", "-q", "$root/.turbo/backup.git"]) == ""
         put("$root/.parcel-cache/nested/.GiT/config")?
         put("$root/.svelte-kit/sub/.git")?
         put("$root/.nuxt/HEAD")?
@@ -179,6 +195,25 @@ test "the age filter keeps what nobody used for a while" {
         d.measure(Filters { age: 4 }, 0)
         assert d.bloat(0) > 0 && d.bloat(0) < both && d.sums[Kind.Node.ix()].count == 1
         for it in d.items { assert (d.bloat(it.node) > 0) == (title(d, it) == "old") }
+    }
+}
+
+test "a denied child excludes only its enclosing cache until a complete rescan" {
+    provide { std.sys.Host, std.os.Libc, Folder, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let dir = std.r#test.TempDir.with_prefix("leech")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = dir.path()
+        put("$root/.next/visible")?
+        put("$root/.next/sub/private/data")?
+        put("$root/.nuxt/file")?
+        let path = "$root/.next/sub/private"
+        assert run_tool("chmod", ["000", path.clone()]) == ""
+        let d = read_disk(root)
+        assert run_tool("chmod", ["700", path.clone()]) == ""
+        assert d.denied == 1 && d.items.len() == 1
+        assert d.name(d.items[0].node) == ".nuxt" && d.can_trash(d.items[0].node)
+        let full = read_disk(root)
+        assert full.denied == 0 && full.items.len() == 2
     }
 }
 

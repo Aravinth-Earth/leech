@@ -15,6 +15,7 @@ namespace leech
     marks: u16 = 0
     role: u8 = UNSEEN
     dir: bool = false
+    incomplete: bool = false
 }
 
 // What a node is to the bloat rules.
@@ -89,6 +90,15 @@ priv fn Disk.add_folder(mut d: Disk, b: Batch, l: Listed) -> bool {
     if (l.marks & LINKED) != 0 { d.trees.push(l.id) }
     d.nodes[i].newest = std.num.max(d.nodes[i].newest, l.newest)
     d.files += l.files.to_u64()
+    if l.denied || l.skipped {
+        // Parents have already arrived. Keep unrelated siblings eligible.
+        let at = i
+        while !d.nodes[at].incomplete {
+            d.nodes[at].incomplete = true
+            if at == 0 { break }
+            at = d.nodes[at].parent.to_u64()
+        }
+    }
     if l.denied { d.denied += 1 }
     if i != 0 { d.judge(l.id) }
     let role = d.nodes[i].role
@@ -181,6 +191,12 @@ pub fn Disk.finish(mut d: Disk) {
     for it in mut d.items {
         let own = d.nodes[it.node.to_u64()]
         it.touched = if it.kind.in_project() { std.num.max(own.newest, d.nodes[own.parent.to_u64()].newest) } else { own.newest }
+    }
+    if d.nodes[0].incomplete {
+        let scanned = std.mem.replace(mut d.items, [])
+        for item in scanned {
+            if !item.kind.drains() || !d.nodes[item.node.to_u64()].incomplete { d.items.push(item) }
+        }
     }
     d.sort()
     // The scan also marked descendants inside a cache. Only its root

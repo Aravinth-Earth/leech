@@ -45,6 +45,7 @@ priv struct Entry {
     end: u64
     name_at: u64 = 0
     name_end: u64 = 0
+    failed: bool = false
     regular: bool = false
     dir: bool = false
     /// Something else is mounted here.
@@ -58,6 +59,9 @@ priv struct Entry {
     modified: u32 = 0
 }
 
+/// Never offer to move a cache across a mount or containing offline data.
+priv fn skip_entry(e: Entry) -> bool { e.mounted || (e.flags & DATALESS) != 0 }
+
 /// Decodes the entry at `at`: its length, five words that say which attributes follow, then those
 /// attributes in the order of their bits.
 priv fn entry_at(raw: [u8], at: u64) -> Entry {
@@ -67,7 +71,8 @@ priv fn entry_at(raw: [u8], at: u64) -> Entry {
     let file = std.bytes.load_u32_le(raw, at + 16)
     let more = std.bytes.load_u32_le(raw, at + 20)
     let q = at + 24
-    if (common & 0x2000_0000) != 0 { q += 4 }
+    if (common & 0x2000_0000) != 0 { e.failed = std.bytes.load_u32_le(raw, q) != 0; q += 4 }
+    if (common & 0x8) == 0 { e.failed = true }
     if (common & 0x1) != 0 {
         e.name_at = q + std.bytes.load_u32_le(raw, q).to_u64()
         // The length counts the NUL at the end.
@@ -105,6 +110,7 @@ priv struct Work { id: u32, path: std.bytes.Bytes }
     links_at: u32
     links_end: u32 = 0
     denied: bool = false
+    skipped: bool = false
 }
 
 /// A subfolder, or a file large enough for a node.
@@ -238,7 +244,7 @@ priv fn Scan.list_unix(s: Scan, job: Work, mut buf: std.bytes.Bytes, mut me: Lis
                 for _ in 0..n.to_u64() {
                     let e = entry_at(raw, at)
                     at = e.end
-                    if e.name_end == e.name_at { continue }
+                    if e.failed || e.name_end == e.name_at { me.denied = true; continue }
                     s.add_entry(job, dir, e, raw[e.name_at..e.name_end], mut mine, mut out, mut me)
                 }
             }
@@ -262,7 +268,7 @@ priv fn Scan.list_linux(s: Scan, job: Work, dir: std.os.DirFd, mut buf: std.byte
                 continue
             }
         }
-        if e.mounted { continue }
+        if e.mounted { me.skipped = true; continue }
         s.add_entry(job, dir, e, buf.view_range(raw.name_off, raw.name_off + raw.name_len), mut mine, mut out, mut me)
     }
 }
@@ -304,8 +310,11 @@ priv fn Scan.add_entry(s: Scan, job: Work, dir: std.os.DirFd, e: Entry, name: [u
     let mark = mark_of(name)
     me.marks = me.marks | mark
     if mark == GIT && e.regular && (e.flags & DATALESS) == 0 && linked_tree(dir) { me.marks = me.marks | LINKED }
+    if skip_entry(e) {
+        me.skipped = true
+        if e.dir { return }
+    }
     if e.dir {
-        if e.mounted || (e.flags & DATALESS) != 0 { return }
         let id = s.next_id.fetch_add(1, .Relaxed)
         out.add_kid(id, name, true, 0, 0)
         let path = std.bytes.Bytes.with_capacity(job.path.len() + name.len + 1)
