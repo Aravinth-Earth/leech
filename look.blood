@@ -309,6 +309,8 @@ priv fn foot(a: App, mut v: ui.View<Msg>, w: f32) {
 }
 
 priv fn path_text(a: App, node: u32) -> str {
+    // A machine disk answers the real mount paths: each volume stands for its own path.
+    if a.whole { return a.disk.path(node) }
     let below = a.disk.below(node)
     if a.place == "/" { below } else { "${a.place}$below" }
 }
@@ -422,7 +424,8 @@ priv fn tube(a: App, d: Disk, mut v: ui.View<Msg>, w: f32) {
         if red > 0.0 { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(keep, 0.0, red, 12.0), fill: ink(0xf0223c, 1.0) }) }
     }
     v.spacer("t0", .Fill, .Fixed(7.0))
-    let text = if a.whole && a.space.total > 0 { "${size_text(a.space.free)} free of ${size_text(a.space.total)}" } else { "${size_text(d.bytes(0))} in ${d.name(0)}" }
+    let host = if a.whole { whole_label() } else { d.name(0) }
+    let text = if a.whole && a.space.total > 0 { "${size_text(a.space.free)} free of ${size_text(a.space.total)}" } else { "${size_text(d.bytes(0))} in $host" }
     v.text("space", fit(mut v, text, w, ui.Font.sized(12.5, ui.FACE_REGULAR), .Middle), font(mut v, 12.5, ui.FACE_REGULAR, 0.62))
 }
 

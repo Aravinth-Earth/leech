@@ -15,6 +15,88 @@ priv const STATX_FLAGS: i32 = std.os.AT_SYMLINK_NOFOLLOW | std.os.AT_STATX_DONT_
 
 pub const NONE: u32 = 0xFFFF_FFFF
 
+/// One mounted filesystem of the machine, for a `This Computer` scan: ones are named after the
+/// last part of their mount point (the root filesystem is "System disk"), numbered from 1.
+/// Not "System": that name is left out of project folders, as on macOS.
+pub struct Mount { id: u32, path: str, name: str }
+
+/// A copy of `vs`; `Mount` holds strings, so a `Vec<Mount>` is not `Copy`.
+pub fn copy_vols(vs: [Mount]) -> Vec<Mount> {
+    let out: Vec<Mount> = []
+    for v in vs { out.push(Mount { id: v.id, path: v.path.clone(), name: v.name.clone() }) }
+    out
+}
+
+/// Whether `fs` is a filesystem on a real block device worth counting: local disks, USB sticks
+/// and optical media, not memory or kernel pseudo filesystems.
+priv fn disk_fs(fs: str) -> bool {
+    for name in ["ext2", "ext3", "ext4", "xfs", "btrfs", "f2fs", "jfs", "reiserfs", "vfat", "exfat", "ntfs", "ntfs3", "fuseblk", "hfsplus", "zfs", "udf"] {
+        if fs == name { return true }
+    }
+    false
+}
+
+/// A mount point from `/proc/self/mountinfo` with its `\040` style octal escapes decoded.
+priv fn unescape_mount(s: str) -> str {
+    if !s.contains("\\") { return s.clone() }
+    let out = ""
+    let last: u64 = 0
+    let i: u64 = 0
+    while i < s.len {
+        if s.byte(i) == '\\' && i + 3 < s.len {
+            let a = s.byte(i + 1); let b = s.byte(i + 2); let c = s.byte(i + 3)
+            if a >= 48 && a <= 55 && b >= 48 && b <= 55 && c >= 48 && c <= 55 {
+                out.push(s[last..i])
+                let v = ((a - 48) * 64 + (b - 48) * 8 + (c - 48)).to_u32()
+                let maybe = std.text.Char.check(v)
+                if maybe is .Some(ch) { std.text.push_char(mut out, ch) } else { out.push("?") }
+                i += 4
+                last = i
+                continue()
+            }
+        }
+        i += 1
+    }
+    out.push(s[last..s.len])
+    out
+}
+
+priv fn mount_tail(s: str) -> str {
+    let parts = s.split("/")
+    if parts.is_empty() { return s.clone() }
+    parts[parts.len() - 1].clone()
+}
+
+/// The real filesystems mounted on this machine, from `/proc/self/mountinfo`: one entry per
+/// filesystem instance, the root filesystem first. A bind mount of one already listed (the same
+/// device id and fs root) is skipped; snap squashfs loops, tmpfs, proc, sys and fuse portals are
+/// not block filesystems and stay out.
+pub fn machine_volumes() -> Vec<Mount> needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text("/proc/self/mountinfo") ?? ""
+    let all: Vec<Mount> = []
+    let seen: std.Set<str> = std.Set.new()
+    for line in text.split("\n") {
+        if line == "" { continue }
+        let parts = line.split(" ")
+        if parts.len() < 7 { continue }
+        let dash: i64 = -1
+        for i in 0..parts.len() { if parts[i] == "-" { dash = i.to_i64(); break } }
+        if dash < 0 || dash.to_u64() + 2 >= parts.len() { continue }
+        let d = dash.to_u64()
+        let fs = parts[d + 1]
+        if !disk_fs(fs) { continue }
+        let key = "${parts[2]}:${parts[3]}"
+        if seen.contains(key) { continue }
+        let _ = seen.insert(move key)
+        let mount = unescape_mount(parts[4])
+        let name = if mount == "/" { "System disk" } else { mount_tail(mount) }
+        all.push(Mount { id: 1, path: mount, name })
+    }
+    let n: u32 = 1
+    for v in mut all { v.id = n; n += 1 }
+    all
+}
+
 /// A folder to list.
 priv struct Work { id: u32, path: std.bytes.Bytes }
 
@@ -78,6 +160,23 @@ pub fn Scan.run(s: Scan, root: str) needs { std.tasks.Tasks, std.os.Libc } {
     let _ = s.todo.send(Work { id: 0, path })
     let n = std.num.clamp(std.os.cpu_count(), 2, MAX_WORKERS)
     std.tasks.parallel_for(n, |_: u64| -> () { list_all(s) })
+    s.found.close()
+}
+
+/// Lists everything below each mounted volume and returns when all of it is in the channel.
+/// The volume nodes are the root's children in the disk (see `Disk.machine`), ids 1..n.
+pub fn Scan.run_roots(s: Scan, roots: Vec<Mount>) needs { std.tasks.Tasks, std.os.Libc } {
+    let n = roots.len()
+    if n == 0 { s.run("/"); return }
+    s.open.store(n, .Release)
+    s.next_id.store(n.to_u32() + 1u32, .Relaxed)
+    for v in roots {
+        let path = std.bytes.Bytes.with_capacity(v.path.len)
+        path.push_str(v.path)
+        let _ = s.todo.send(Work { id: v.id, path })
+    }
+    let threads = std.num.clamp(std.os.cpu_count(), 2, MAX_WORKERS)
+    std.tasks.parallel_for(threads, |_: u64| -> () { list_all(s) })
     s.found.close()
 }
 

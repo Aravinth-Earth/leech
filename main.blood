@@ -9,7 +9,10 @@ pub fn main() -> u8 {
         if !root.starts_with("/") { root = std.path.normalize(std.path.join(std.sys.Env.var("PWD") ?? "/", root)) }
         if !(std.sys.Fs.exists(root) ?? false) { std.sys.Stdio.eprintln("leech: $root does not exist"); return 1 }
         let now = seconds_now()
-        let app = App { place: short_place(root, home), home: home.clone(), whole: root == "/", disk: Disk.new(real_root(root), now), space: space_of(root) }
+        let vols = if root == "/" { maybe_volumes() } else { Vec.new<Mount>() }
+        let space = if root == "/" && vols.len() > 0 { machine_space(vols) } else { space_of(root) }
+        let disk = if root == "/" && vols.len() > 0 { Disk.machine(now, copy_vols(vols)) } else { Disk.new(real_root(root), now) }
+        let app = App { place: short_place(root, home), home: home.clone(), whole: root == "/", vols, disk, space }
         if args.len() > 1 && args[1] == "--render" { return leech.shots.run(move app, args.view_of()[2..args.len()]) }
         if args.len() > 1 && args[1] == "--time" { return time_scan(app.disk.root, now) }
         let jobs: std.sync.Channel<Job> = std.sync.Channel.unbounded()
@@ -32,6 +35,18 @@ priv fn seconds_now() -> u32 needs { std.sys.Clock } { (std.sys.Clock.wall().ns 
 
 /// Where the files of `root` really are. The fork reads Linux, where `/` is the whole tree.
 fn real_root(root: str) -> str { root.clone() }
+
+/// The mounted filesystems for a whole-machine scan, or none when `/proc` cannot be read (the
+/// scan then falls back to the root filesystem alone).
+fn maybe_volumes() -> Vec<Mount> needs { std.sys.Fs } { machine_volumes() }
+
+/// Total and free bytes over every mounted filesystem of the machine.
+fn machine_space(vols: [Mount]) -> Space needs { Volume } {
+    let total: u64 = 0
+    let free: u64 = 0
+    for v in vols { let s = space_of(v.path); total += s.total; free += s.free }
+    Space { total, free }
+}
 
 /// The path that other tools expect for a scanned path.
 fn usual_path(path: str) -> str { path.clone() }
@@ -153,13 +168,14 @@ fn run_tool(program: str, args: Vec<str>) -> str needs { std.sys.Process } {
 }
 
 /// `leech ROOT --time` prints how long a scan takes, without a window.
-fn time_scan(root: str, now: u32) -> u8 needs { std.tasks.Tasks, std.os.Libc, std.sys.Stdio } {
-    let d = Disk.new(root, now)
+fn time_scan(root: str, now: u32) -> u8 needs { std.tasks.Tasks, std.os.Libc, std.sys.Fs, std.sys.Stdio } {
+    let vols = if root == "/" { maybe_volumes() } else { Vec.new<Mount>() }
+    let d = if root == "/" && vols.len() > 0 { Disk.machine(now, copy_vols(vols)) } else { Disk.new(root, now) }
     let scan = Scan.new()
     defer (move scan).close()
     let start = std.perf.now_ns()
     scope {
-        let reader = fork { scan.run(root) }
+        let reader = fork { if vols.is_empty() { scan.run(root) } else { scan.run_roots(vols) } }
         while scan.merge_into(mut d, 1_000_000_000) { let _ = try { std.tasks.sleep(std.time.millis(2))? } catch { std.tasks.Cancelled { .. } => break } }
         reader.join_ok()
     }
@@ -182,7 +198,7 @@ pub fn restart_queued(jobs: Vec<Job>) -> bool {
 }
 
 /// Shows the window and keeps reading the disk until the user closes it.
-fn window(move app: App, jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) -> u8 needs { ui.WindowHost, Skin, Volume, std.tasks.Tasks, std.os.Libc } {
+fn window(move app: App, jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) -> u8 needs { ui.WindowHost, Skin, Volume, std.tasks.Tasks, std.os.Libc, std.sys.Fs } {
     let (w, h) = (1440.0f32, 900.0f32)
     let sh = ui.Window.open(w, h, "Leech", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard { unified_toolbar: true, min_w_pt: 900.0, min_h_pt: 640.0 })
     if !sh.is_open() { return 2 }
@@ -198,14 +214,15 @@ fn window(move app: App, jobs: std.sync.Channel<Job>, results: std.sync.Channel<
 }
 
 /// One scan and the time until the next one. True when the user asks for another.
-fn session(mut app: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) -> bool needs { ui.WindowHost, Volume, std.tasks.Tasks, std.os.Libc } {
+fn session(mut app: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) -> bool needs { ui.WindowHost, Volume, std.tasks.Tasks, std.os.Libc, std.sys.Fs } {
     let scan = Scan.new()
     defer (move scan).close()
     let root = app.disk.root.clone()
     let again = false
     app.jobs = []
+    let vols = copy_vols(app.vols)
     scope {
-        let reader = fork { scan.run(root) }
+        let reader = fork { if vols.is_empty() { scan.run(root) } else { scan.run_roots(vols) } }
         again = turn(mut app, mut sh, mut scene, scan, jobs, results)
         scan.cancel()
         reader.join_ok()
@@ -213,7 +230,7 @@ fn session(mut app: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, jobs: std.
     again
 }
 
-fn turn(mut app: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, scan: Scan, jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) -> bool needs { ui.WindowHost, Volume } {
+fn turn(mut app: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, scan: Scan, jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) -> bool needs { ui.WindowHost, Volume, std.sys.Fs } {
     let ev: buf<ui.engine.HostEvent> = std.buf.filled<ui.engine.HostEvent>(32, ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 })
     let started = std.perf.now_ns()
     let last = started
@@ -229,8 +246,16 @@ fn turn(mut app: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, scan: Scan, j
             match done {
                 // The volume's free space of a new root is read on the window's thread, where Volume is held.
                 .Chosen { path, space, problem } => {
-                    let real = if path == "" { space } else { space_of(path) }
-                    app.take(.Chosen { path: path.clone(), space: real, problem: problem.clone() })
+                    if path == "/" {
+                        // This Computer reads the mounted filesystems again, so a plugged disk counts.
+                        let vols = maybe_volumes()
+                        let real = if vols.is_empty() { space_of(path) } else { machine_space(vols) }
+                        app.vols = vols
+                        app.take(.Chosen { path: path.clone(), space: real, problem: problem.clone() })
+                    } else {
+                        let real = if path == "" { space } else { space_of(path) }
+                        app.take(.Chosen { path: path.clone(), space: real, problem: problem.clone() })
+                    }
                 }
                 _ => app.take(move done),
             }

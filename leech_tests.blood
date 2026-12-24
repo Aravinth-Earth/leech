@@ -695,3 +695,43 @@ test "the cutaway stacks every folder on the path, not three" {
     let m5 = a.plane(5)
     assert m0.at.h > 0.0 && m5.at.h > 0.0 && m0.at.y > m5.at.y
 }
+
+test "a machine disk holds every mounted volume under one root" {
+    provide { std.sys.Host, std.os.Libc, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let dir = std.r#test.TempDir.with_prefix("leech-vols")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = dir.path()
+        put("$root/system/home/me/app/node_modules/a/index.js")?
+        put("$root/data/photos/big.jpg")?
+        std.sys.Fs.write("$root/system/home/me/app/package.json", [123, 125])?
+        let vols: Vec<Mount> = [
+            Mount { id: 1, path: "$root/system", name: "System disk" },
+            Mount { id: 2, path: "$root/data", name: "DATA" },
+        ]
+        let d = Disk.machine(seconds_now(), copy_vols(vols))
+        let scan = Scan.new()
+        defer (move scan).close()
+        scope {
+            let reader = fork { scan.run_roots(copy_vols(vols)) }
+            while scan.next() is .Some(b) { d.merge(move b) }
+            reader.join_ok()
+        }
+        d.finish()
+        assert d.name(1) == "System disk" && d.name(2) == "DATA"
+        assert d.path(1) == "$root/system" && d.path(2) == "$root/data"
+        assert d.bytes(1) >= FILE && d.bytes(2) >= FILE && d.bytes(0) == d.bytes(1) + d.bytes(2)
+        assert d.items.len() == 1 && d.items[0].kind == Kind.Node
+        assert d.path(d.items[0].node) == "$root/system/home/me/app/node_modules"
+    }
+}
+
+test "machine volumes are numbered from one with a name each" {
+    provide { std.sys.Host } {
+        let vols = machine_volumes()
+        for i in 0..vols.len() {
+            assert vols[i].id == i.to_u32() + 1
+            assert vols[i].path.starts_with("/")
+            assert vols[i].name != ""
+        }
+    }
+}

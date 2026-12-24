@@ -39,6 +39,8 @@ pub struct App {
     /// The user's home folder, for the Home button and the `~` short name.
     home: str = ""
     whole: bool = false
+    /// The mounted filesystems a whole-machine scan reads; empty for a folder scan.
+    vols: Vec<Mount> = []
     disk: Disk
     review: bool = false
     flow: Flow = Flow {}
@@ -198,7 +200,8 @@ fn App.begin_scan(mut a: App, root: str, space: Space) {
     a.reading = true
     a.flow = Flow { enabled: a.flow.enabled, detail: a.flow.detail, turn: a.flow.turn }
     a.bars = [Bar {}; 15]
-    a.disk = Disk.new(root, a.disk.now)
+    let now = a.disk.now
+    if root == "/" && a.vols.len() > 0 { a.disk = Disk.machine(now, copy_vols(a.vols)) } else { a.disk = Disk.new(root, now) }
     a.focus = 0
     a.armed = false
     a.note = ""
