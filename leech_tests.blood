@@ -767,3 +767,15 @@ test "the pretty-printed release JSON yields asset links too" {
     assert asset_url(body, "leech-0.2.0-linux-x64.tar.gz") == "https://e/t.tgz"
     assert asset_url(body, "SHA256SUMS.txt") == "https://e/S"
 }
+
+test "the Update button queues an update and shows its answer" {
+    let a = App { disk: Disk.new("/x", 0), place: "/x", home: "/home/me" }
+    a.act(.Update)
+    assert a.busy && a.jobs.len() == 1 && a.jobs[0] is .Update { .. }
+    assert a.note != ""
+    a.take(.Updated { text: "Leech is up to date (v0.1.7)." })
+    assert !a.busy && a.note == "Leech is up to date (v0.1.7)."
+    let b = App { disk: Disk.new("/x", 0), place: "/x" }
+    b.act(.Update)
+    assert b.jobs.is_empty()
+}
