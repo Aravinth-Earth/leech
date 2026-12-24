@@ -9,6 +9,7 @@ pub const FLOW: u32 = 3
 pub const REACH: f32 = 34.0
 
 extern service Skin {
+    @target(os: "macos") fn set_dock_icon() = "leech_set_dock_icon"
     /// Returns `slot`, or 0 when the shader does not compile.
     @target(os: "macos") fn register(host: u64, slot: u32, source: [u8], entry: [u8]) -> u32 = "blood_mac_register_material";
 }
