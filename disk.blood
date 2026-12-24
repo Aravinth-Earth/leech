@@ -85,6 +85,7 @@ priv fn Disk.add_folder(mut d: Disk, b: Batch, l: Listed) -> bool {
     let i = l.id.to_u64()
     if i >= d.nodes.len() || d.nodes[i].role == UNSEEN { return false }
     d.nodes[i].marks = l.marks
+    if (l.marks & BARE) == BARE { d.nodes[i].marks = l.marks | GIT }
     if (l.marks & LINKED) != 0 { d.trees.push(l.id) }
     d.nodes[i].newest = std.num.max(d.nodes[i].newest, l.newest)
     d.files += l.files.to_u64()
@@ -118,6 +119,8 @@ priv fn Disk.add_folder(mut d: Disk, b: Batch, l: Listed) -> bool {
 priv fn Disk.judge(mut d: Disk, node: u32) {
     let i = node.to_u64()
     if d.nodes[i].role == INSIDE { return }
+    // Git metadata is never a project directory to clean inside.
+    if (d.nodes[i].marks & BARE) == BARE { d.nodes[i].role = SYSTEM; return }
     // A real checkout may itself be named target, .next, or node_modules.
     if (d.nodes[i].marks & GIT) != 0 { d.nodes[i].role = PROJECT; return }
     let p = d.nodes[i].parent

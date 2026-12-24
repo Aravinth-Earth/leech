@@ -151,6 +151,10 @@ test "an independent checkout protects the enclosing cache but not its siblings"
         let root = dir.path()
         assert run_tool("/usr/bin/git", ["init", "-q", "$root/.next/sub/repo"]) == ""
         put("$root/.next/sub/repo/uncommitted.txt")?
+        assert run_tool("/usr/bin/git", ["init", "--bare", "-q", "$root/.turbo/backup.git"]) == ""
+        put("$root/.parcel-cache/nested/.GiT/config")?
+        put("$root/.svelte-kit/sub/.git")?
+        put("$root/.nuxt/HEAD")?
         put("$root/.nuxt/file")?
         let d = read_disk(root)
         assert d.items.len() == 1 && d.trees.is_empty()
