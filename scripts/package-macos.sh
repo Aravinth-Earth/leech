@@ -20,12 +20,26 @@ else
     blood build leech.main --release -o "$exe"
 fi
 lipo "$exe" -verify_arch arm64
+icons="$stage/Leech.iconset"
+mkdir -p "$icons" "$app/Contents/Resources"
+sips -s format png packaging/Leech.svg --out "$stage/master.png" >/dev/null
+for size in 16 32 128 256 512; do
+    for scale in 1 2; do
+        pixels=$((size * scale))
+        suffix=""
+        if [ "$scale" = 2 ]; then suffix="@2x"; fi
+        sips -z "$pixels" "$pixels" "$stage/master.png" \
+            --out "$icons/icon_${size}x${size}${suffix}.png" >/dev/null
+    done
+done
+iconutil -c icns "$icons" -o "$app/Contents/Resources/Leech.icns"
 cat > "$app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleIdentifier</key><string>com.github.ni-zav.leech</string>
+    <key>CFBundleIdentifier</key><string>com.github.cyriltovena.leech</string>
+    <key>CFBundleIconFile</key><string>Leech.icns</string>
     <key>CFBundleName</key><string>Leech</string>
     <key>CFBundleDisplayName</key><string>Leech</string>
     <key>CFBundleExecutable</key><string>Leech</string>
