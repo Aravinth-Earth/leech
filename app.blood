@@ -17,14 +17,14 @@ priv const REFRESH: f32 = 0.16
 /// The size of the whole volume and what is free on it, in bytes. Zero when unknown.
 @derive(Copy) pub struct Space { total: u64 = 0, free: u64 = 0 }
 
-pub enum Job { Scan, Check { node: u32, path: str, online: bool }, Trash { node: u32, path: str }, Reveal { path: str }, Choose, Switch { path: str }, Update { dir: str } }
-pub enum Done { Checked { node: u32, review: Review }, Trashed { node: u32, problem: str }, Chosen { path: str, space: Space, problem: str }, Updated { text: str } }
+pub enum Job { Scan, Check { node: u32, path: str, online: bool }, Trash { node: u32, path: str }, Reveal { path: str }, Choose, Switch { path: str }, Update { dir: str }, CheckUpdate }
+pub enum Done { Checked { node: u32, review: Review }, Trashed { node: u32, problem: str }, Chosen { path: str, space: Space, problem: str }, Updated { text: str }, UpdateOffered { version: str } }
 
 @derive(Eq) pub enum Msg {
     ToggleFolder(u32), ClearBulk, ReviewBulk, MoveBulk, FileLocation, ReviewList, ThreeD(bool), Replay, Pause, Detail, Large, Trace(u32), Release { x: f32, y: f32 },
     Trees(bool), CheckTree(bool), Search(str), Size(u64), StirCategory { kind: Kind, x: f32 }, Category(Kind), ResetFilters, Layout(bool), Sort, Page(bool), Locate,
     Hover { x: f32, y: f32 }, Leave, Press { x: f32, y: f32 }, Go(u32), Up, Age(u64), Pick(u32), Drain, Reveal, Rescan,
-    OpenFolder, Home, Computer, Update }
+    OpenFolder, Home, Computer, Update, CloseWindow, Minimize, Maximize, StartMove, StartResize { edges: u64 } }
 
 /// Indexed by Kind so that a row keeps its liquid when the size order changes.
 @derive(Copy) struct Bar {
@@ -46,6 +46,17 @@ pub struct App {
     flow: Flow = Flow {}
     /// The map shaders compiled; false falls back to flat tiles.
     liquid: bool = false
+    /// The host draws no window frame (GNOME Wayland): the window draws its own controls.
+    csd: bool = false
+    /// A newer release the startup check found, or empty.
+    update_to: str = ""
+    /// One-shot window operations for the window loop.
+    quit: bool = false
+    want_min: bool = false
+    want_max: bool = false
+    want_move: bool = false
+    want_resize: u64 = 0
+    checked_update: bool = false
     bars: [Bar; 15] = [Bar {}; 15]
     /// The disk is still being read.
     reading: bool = false
@@ -189,6 +200,9 @@ pub fn App.take(mut a: App, move done: Done) {
             a.begin_scan(path, space)
         }
         .Updated { text } => { a.busy = false; a.note = move text }
+        .UpdateOffered { version } => {
+            if newer_version(version, VERSION) { a.update_to = move version }
+        }
     }
 }
 
@@ -313,6 +327,15 @@ fn App.filter_changed(mut a: App) {
 }
 
 pub fn App.act(mut a: App, msg: Msg) {
+    // Window frame controls work whatever the map is doing.
+    match msg {
+        .CloseWindow => { a.quit = true; return }
+        .Minimize => { a.want_min = true; return }
+        .Maximize => { a.want_max = true; return }
+        .StartMove => { a.want_move = true; return }
+        .StartResize { edges } => { a.want_resize = edges; return }
+        _ => {}
+    }
     if a.bulk.pending > 0 { return }
     if !a.bulk.nodes.is_empty() {
         match msg {
@@ -531,6 +554,8 @@ pub fn App.act(mut a: App, msg: Msg) {
                 a.jobs.push(.Update { dir: "${a.home}/.cache/leech/update" })
             }
         }
+        // The window-frame controls were handled at the top of act.
+        .CloseWindow | .Minimize | .Maximize | .StartMove | .StartResize { .. } => {}
     }
 }
 

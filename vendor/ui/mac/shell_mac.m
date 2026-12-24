@@ -6409,3 +6409,10 @@ bool ui_shell_test_modal_present_no_glyph_budget(void) {
 
 uint64_t blood_ui_capabilities(void) { return UI_CAP_MAC_ALL; }
 uint64_t blood_ui_now_ns(void) { return any_scripted_headless() ? 0uLL : mac_mono_ns(); }
+
+// Window chrome: macOS keeps its native title bar; the app draws no window buttons there.
+uint64_t blood_ui_server_decor(uint64_t host) { (void)host; return 1u; }
+uint64_t blood_ui_minimize(uint64_t host) { (void)host; return 0u; }
+uint64_t blood_ui_toggle_maximize(uint64_t host) { (void)host; return 0u; }
+uint64_t blood_ui_begin_move(uint64_t host) { (void)host; return 0u; }
+uint64_t blood_ui_begin_resize(uint64_t host, uint64_t edges) { (void)host; (void)edges; return 0u; }

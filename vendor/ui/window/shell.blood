@@ -217,6 +217,33 @@ pub fn Window.set_min_size(mut sh: ui.Window, min_w_pt: f32, min_h_pt: f32) -> b
         && ui.WindowHost.set_min_size(sh.core.host_handle(), clamp_min_pt(min_w_pt), clamp_min_pt(min_h_pt)) == 1u64
 }
 
+/// Whether the host draws the window frame (title bar, borders). False on a Wayland compositor
+/// that leaves decorations to the client (GNOME): the app draws its own window controls.
+pub fn Window.server_decor(sh: ui.Window) -> bool needs { ui.WindowHost } {
+    sh.core.host_handle() != 0u64 && ui.WindowHost.server_decor(sh.core.host_handle()) == 1u64
+}
+
+/// Asks the host to minimize the window; false when closed or unsupported.
+pub fn Window.minimize(sh: ui.Window) -> bool needs { ui.WindowHost } {
+    sh.core.host_handle() != 0u64 && ui.WindowHost.minimize(sh.core.host_handle()) == 1u64
+}
+
+/// Toggles maximized / restored; false when closed or unsupported.
+pub fn Window.toggle_maximize(sh: ui.Window) -> bool needs { ui.WindowHost } {
+    sh.core.host_handle() != 0u64 && ui.WindowHost.toggle_maximize(sh.core.host_handle()) == 1u64
+}
+
+/// Starts a compositor-driven window move for the last pointer press; false when unsupported.
+pub fn Window.begin_move(sh: ui.Window) -> bool needs { ui.WindowHost } {
+    sh.core.host_handle() != 0u64 && ui.WindowHost.begin_move(sh.core.host_handle()) == 1u64
+}
+
+/// Starts a compositor-driven resize toward `edges` (xdg_toplevel edge bits: 1 top, 2 bottom,
+/// 4 left, 8 right); false when closed or unsupported.
+pub fn Window.begin_resize(sh: ui.Window, edges: u64) -> bool needs { ui.WindowHost } {
+    sh.core.host_handle() != 0u64 && ui.WindowHost.begin_resize(sh.core.host_handle(), edges) == 1u64
+}
+
 /// Sets the window's pointer cursor shape (`PointerCursor`), skipping FFI when unchanged.
 /// Returns `true` when applied (or already active on an open window), `false` when closed
 /// or rejected by the host.

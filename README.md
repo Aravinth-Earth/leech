@@ -14,10 +14,11 @@ Grab the latest release: https://github.com/Aravinth-Earth/leech/releases
 - **tarball** (no root): unpack `leech-<ver>-linux-x64.tar.gz`, run `./install-local.sh`; it
   installs to `~/.local/bin/leech` with the desktop entry
 
-To update: `leech --update`, or the **Update** button in the window. It asks GitHub for the latest
-release, verifies `SHA256SUMS.txt`, and replaces the binary (and `libwgpu_native.so`) in a user
-install; a read-only `.deb` install prints the download link instead. `leech --version` prints the
-current version.
+To update: at startup Leech checks GitHub for a newer release in the background; when one exists
+the **Update** button shows its version and is highlighted (for example `Update 0.1.8`). Clicking
+it, or running `leech --update` from a terminal, downloads the release, verifies `SHA256SUMS.txt`,
+and replaces the binary (and `libwgpu_native.so`) in a user install; a read-only `.deb` install
+prints the download link instead. `leech --version` prints the current version.
 
 To cut a release: bump `VERSION` in `update.blood`, tag `v<version>` and push the tag —
 `.github/workflows/release.yml` builds the tarball, the `.deb` and `SHA256SUMS.txt` and attaches
@@ -59,6 +60,8 @@ blood build leech.main --release -o leech
 `gio trash` (GLib) moves folders to the Trash; `trash-put` from trash-cli is the fallback. Reveal uses `org.freedesktop.FileManager1` over D-Bus, then `xdg-open`.
 
 The UI library is vendored under `vendor/ui`; this fork adds custom WGSL material slots to its Linux wgpu backend, which the map's liquid shaders use (`vendor/README.md`).
+
+On Wayland compositors that leave decorations to the client (GNOME), Leech draws its own title-bar dots at the left of the header — close, minimize, maximize — and dragging the header moves the window. On X11, KDE, sway and other compositors with server-side decorations, the compositor's title bar is used instead.
 
 ## Find and review folders
 

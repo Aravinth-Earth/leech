@@ -150,6 +150,10 @@ typedef struct LinuxShell {
     uint32_t              ptr_serial;
     bool                  ptr_inside;
     bool                  ptr_down;
+    uint32_t              input_serial; // last pointer button press serial for xdg_toplevel move/resize
+    bool                  ssd;          // compositor draws the window frame (xdg-decoration server-side)
+    bool                  maximized;
+    bool                  pending_max;
     struct wl_output     *wl_out[MAX_OUTPUTS];
     int32_t               out_x[MAX_OUTPUTS];
     int32_t               out_y[MAX_OUTPUTS];
@@ -320,6 +324,10 @@ UI_LINUX_INTERNAL void     wayland_drop_frame(LinuxShell *s);
 UI_LINUX_INTERNAL bool     wayland_frame_ready(LinuxShell *s);
 UI_LINUX_INTERNAL uint64_t wayland_set_visible(LinuxShell *s);
 UI_LINUX_INTERNAL uint64_t wayland_toggle_fullscreen(LinuxShell *s);
+UI_LINUX_INTERNAL uint64_t wayland_minimize(LinuxShell *s);
+UI_LINUX_INTERNAL uint64_t wayland_toggle_maximize(LinuxShell *s);
+UI_LINUX_INTERNAL uint64_t wayland_begin_move(LinuxShell *s);
+UI_LINUX_INTERNAL uint64_t wayland_begin_resize(LinuxShell *s, uint32_t edges);
 UI_LINUX_INTERNAL void     wayland_set_title(LinuxShell *s);
 UI_LINUX_INTERNAL uint64_t wayland_set_cursor(LinuxShell *s, uint32_t kind);
 UI_LINUX_INTERNAL uint64_t fill_wayland_display(const LinuxShell *s, UiDisplayMetrics *out);

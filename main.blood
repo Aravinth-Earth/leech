@@ -96,6 +96,10 @@ fn work_off(jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) needs 
             }
             .Switch { path } => { let _ = results.try_send(.Chosen { path, space: Space {}, problem: "" }) }
             .Update { dir } => { let text = update_now(dir); let _ = results.try_send(.Updated { text }) }
+            .CheckUpdate => {
+                let latest = latest_release()
+                if latest.ok { let _ = results.try_send(.UpdateOffered { version: latest.tag.clone() }) }
+            }
             .Check { node, path, online } => {
                 let review = review_tree(usual_path(path), online)
                 let _ = results.try_send(.Checked { node, review })
@@ -222,6 +226,7 @@ fn window(move app: App, jobs: std.sync.Channel<Job>, results: std.sync.Channel<
     app.flow.enabled = dress_flow(sh)
     let scene = ui.Scene.open<Msg>(2048, w, h)
     app.act(.Rescan)
+    app.csd = !sh.server_decor()
     let more = true
     while more { more = session(mut app, mut sh, mut scene, jobs, results) }
     0
@@ -234,6 +239,11 @@ fn session(mut app: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, jobs: std.
     let root = app.disk.root.clone()
     let again = false
     app.jobs = []
+    // Once per launch: ask GitHub whether a newer release exists, in the background.
+    if !app.checked_update {
+        app.checked_update = true
+        app.jobs.push(.CheckUpdate)
+    }
     let vols = copy_vols(app.vols)
     scope {
         let reader = fork { if vols.is_empty() { scan.run(root) } else { scan.run_roots(vols) } }
@@ -253,6 +263,11 @@ fn turn(mut app: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, scan: Scan, j
         let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut ev, 0, 32)
         let open = sh.poll_inputs_with(if moving { 1 } else { 60 }, mut into, mut scene, mut app, ui.OutlineText {}, draw) { mut a, move msg, move cmds => a.act(msg); move cmds }
         if !open { return false }
+        if app.quit { return false }
+        if app.want_min { app.want_min = false; let _ = sh.minimize() }
+        if app.want_max { app.want_max = false; let _ = sh.toggle_maximize() }
+        if app.want_move { app.want_move = false; let _ = sh.begin_move() }
+        if app.want_resize != 0 { let edges = app.want_resize; app.want_resize = 0; let _ = sh.begin_resize(edges) }
         let again = false
         for j in std.mem.replace(mut app.jobs, []) { if j is .Scan { again = true } else { let _ = jobs.try_send(j.clone()) } }
         if again { return true }
