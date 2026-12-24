@@ -16,8 +16,9 @@ Copy-Item "$ir/blood0.exe" $exe
 Copy-Item LICENSE, README.md, "$ir/THIRD-PARTY-NOTICES.md", "$ir/UNICODE-LICENSE.txt" $dist
 Copy-Item "$ir/LICENSE" "$dist/Blood-LICENSE.txt"
 
-# The same GUI executable exposes a read-only scan mode. Include spaces, Unicode and a loop.
-$sample = Join-Path ([IO.Path]::GetTempPath()) "LibraryClients test é $([guid]::NewGuid())"
+# Test a project path outside the protected AppData Temp. Include spaces, Unicode and a loop.
+Write-Host "Default Windows temp under AppData: $(([IO.Path]::GetTempPath() -split '[\\/]') -contains 'AppData')"
+$sample = Join-Path $ir "LibraryClients test é $([guid]::NewGuid())"
 $modules = (New-Item -Type Directory -Path "$sample/node_modules" -Force).FullName
 [IO.File]::WriteAllText("$sample/package.json", '{}')
 [IO.File]::WriteAllBytes("$modules/bundle.js", [byte[]]::new(2000000))
@@ -59,3 +60,11 @@ try {
 [IO.File]::WriteAllBytes([IO.Path]::Combine($sample, "omitted-$([char]0xD800)"), [byte[]]::new(1))
 Invoke-LeechTest '--time' "$ir/partial.txt"
 if ((Get-Content "$ir/partial.txt" -Raw) -notmatch '\b1 private,') { throw 'A skipped filename must mark its folder incomplete' }
+
+# A similarly named project below AppData must stay protected.
+$sample = Join-Path $ir "guard-$([guid]::NewGuid())/AppData/LibraryClients"
+$null = New-Item -Type Directory -Path "$sample/node_modules" -Force
+[IO.File]::WriteAllText("$sample/package.json", '{}')
+[IO.File]::WriteAllText("$sample/node_modules/file.js", 'x')
+Invoke-LeechTest '--time' "$ir/protected.txt"
+if ((Get-Content "$ir/protected.txt" -Raw) -notmatch '^2 files, [^\r\n]*0 B bloat in 0 items') { throw 'Expected a protected project root' }
