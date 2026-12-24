@@ -42,6 +42,22 @@ test "download caches are found by where they are" {
     assert classify(".Trash", "me", "Users", 0, 0, false) == Option.Some(Kind.Trash)
 }
 
+test "a Rust build needs a regular Cargo manifest or its own cache tag" {
+    provide { std.sys.Host, std.os.Libc, Folder, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let dir = std.r#test.TempDir.with_prefix("leech")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = dir.path()
+        for name in ["valid", "folder", "link"] { put("$root/$name/target/data")? }
+        put("$root/valid/Cargo.toml")?
+        std.sys.Fs.make_dir_all("$root/folder/Cargo.toml")?
+        assert run_tool("ln", ["-s", "$root/valid/Cargo.toml", "$root/link/Cargo.toml"]) == ""
+        let d = read_disk(root)
+        assert d.items.len() == 1 && d.path(d.items[0].node) == "$root/valid/target"
+        assert classify("target", "app", "src", CACHE_TAG, CARGO_NON_FILE, true) == Option.Some(Kind.Rust)
+        assert classify("out", "app", "src", CMAKE_CACHE | CARGO_NON_FILE, 0, true) is .None
+    }
+}
+
 test "only a regular cache tag with the specified header identifies a cache" {
     provide { std.sys.Host, std.os.Libc, Folder, std.tasks.Tasks = std.tasks.PoolTasks } {
         let dir = std.r#test.TempDir.with_prefix("leech")?

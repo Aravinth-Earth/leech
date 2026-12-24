@@ -62,9 +62,10 @@ fn Scan.list_windows(s: Scan, job: Work, mut me: Listed, mut mine: Vec<Work>, mu
             while n < 260 && data.file_name[n] != 0 { n += 1 }
             let name = try { std.utf16.utf16_to_utf8_strict(data.file_name[0..n])? } catch { std.Malformed { .. } => { me.denied = true; "" } }
             if name != "" && name != "." && name != ".." && name != "$$Recycle.Bin" && name != "System Volume Information" {
-                let mark = mark_of(name)
-                me.marks = me.marks | (if mark == CARGO && (data.attrs & 16) != 0 { CARGO_TOML_DIR } else { mark })
-                if (data.attrs & 16) != 0 {
+                let directory = (data.attrs & 16) != 0
+                let mark = mark_of(name, !directory)
+                me.marks = me.marks | mark
+                if directory {
                     if ascii_name(name, "target") && name != "target" { aliases = aliases | WIN_CARGO_TARGET }
                     let id = s.next_id.fetch_add(1, .Relaxed)
                     out.add_kid(id, name, true, 0, 0)
