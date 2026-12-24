@@ -10,6 +10,11 @@ pub fn main() -> u8 {
         if win {
             let cwd = try { std.sys.cwd()? } catch { std.sys.IoError { .. } => home.clone() }
             root = windows_root(root, cwd)
+            let wide = win_wide(root)
+            let attrs = Folder.attributes(wide.view_of())
+            if !win_skip(attrs) && (attrs & 16) == 0 {
+                std.sys.Stdio.eprintln("leech: $root is not a folder"); return 1
+            }
         } else if !root.starts_with("/") { root = std.path.normalize(std.path.join(std.sys.Env.var("PWD") ?? "/", root)) }
         if !(std.sys.Fs.exists(root) ?? false) { std.sys.Stdio.eprintln("leech: $root does not exist"); return 1 }
         let now = seconds_now()
