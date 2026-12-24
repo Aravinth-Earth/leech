@@ -49,6 +49,7 @@ Worktrees and individual large files are for inspection only. Run Git checks onl
 Use Blood 0.0.20 on Linux or macOS to generate the Windows build files.
 
 ```sh
+blood pkg fetch
 blood build leech.main --release --emit-ir --target x86_64-pc-windows-msvc -o ir-win
 ```
 
@@ -61,6 +62,7 @@ Use an Apple silicon Mac with macOS 15 or later, Xcode Command Line Tools 16.3 o
 ```sh
 git clone https://github.com/cyriltovena/leech.git
 cd leech
+blood pkg fetch
 blood build leech.main --release -o leech
 ./leech "$HOME"
 ```

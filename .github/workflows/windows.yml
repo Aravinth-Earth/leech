@@ -28,6 +28,8 @@ jobs:
           echo "84c56ebaf9043debfb346ecb1e1463bfe58f95ad533884f2b26b890d7d7d91c7  $compiler/dist.tgz" | sha256sum -c -
           tar xzf "$compiler/dist.tgz" -C "$compiler"
           export BLOOD_STD_STORE="$compiler/std-store"
+          "$compiler/blood" pkg fetch
+          git diff --exit-code -- package.lock
           "$compiler/blood" build leech.main --release --emit-ir --target x86_64-pc-windows-msvc -o ir-win
           cp "$compiler"/{LICENSE,THIRD-PARTY-NOTICES.md,UNICODE-LICENSE.txt} ir-win/
       - uses: actions/upload-artifact@v4
