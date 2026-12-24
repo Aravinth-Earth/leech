@@ -89,7 +89,6 @@ priv fn Disk.add_folder(mut d: Disk, b: Batch, l: Listed) -> bool {
     if (l.marks & LINKED) != 0 { d.trees.push(l.id) }
     d.nodes[i].newest = std.num.max(d.nodes[i].newest, l.newest)
     d.files += l.files.to_u64()
-    if l.denied { d.denied += 1 }
     if l.denied || l.skipped {
         // Parents have already arrived. Keep unrelated siblings eligible.
         let at = i
@@ -99,6 +98,7 @@ priv fn Disk.add_folder(mut d: Disk, b: Batch, l: Listed) -> bool {
             at = d.nodes[at].parent.to_u64()
         }
     }
+    if l.denied { d.denied += 1 }
     if i != 0 { d.judge(l.id) }
     let role = d.nodes[i].role
     let inside = role == BLOAT || role == INSIDE
