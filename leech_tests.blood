@@ -658,7 +658,7 @@ test "cleanup checks the scanned directory identity before moving a path" {
         put("$root/.next/new-file")?
         assert !same_folder(path, identity)
         let fresh = read_disk(root)
-        let identity = fresh.nodes[fresh.items[0].node.to_u64()].identity
+        let identity = fresh.items[0].identity
         assert same_folder(path, identity)
         assert run_tool("/bin/mv", [path.clone(), "$root/previous"]) == ""
         assert !same_folder(path, identity)

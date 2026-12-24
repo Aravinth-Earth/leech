@@ -4,7 +4,6 @@ namespace leech
 @derive(Copy) pub struct FolderId { device: u32 = 0, ino: u64 = 0, seconds: u32 = 0, nanos: u32 = 0 }
 
 @derive(Copy) pub struct Node {
-    identity: FolderId = FolderId {}
     /// Bytes in and below the node.
     bytes: u64 = 0
     /// How much of `bytes` is bloat that matches the filter.
@@ -29,6 +28,7 @@ priv const INSIDE: u8 = 4
 
 /// One folder that can go.
 @derive(Copy) pub struct Item {
+    identity: FolderId = FolderId {}
     node: u32
     kind: Kind
     /// Unix seconds of the last change to the project around it, or to the folder itself if that is later.
@@ -92,7 +92,7 @@ priv fn Disk.add_folder(mut d: Disk, b: Batch, l: Listed) -> bool {
     d.nodes[i].newest = std.num.max(d.nodes[i].newest, l.newest)
     d.files += l.files.to_u64()
     if l.denied { d.denied += 1 }
-    if i != 0 { d.judge(l.id) }
+    if i != 0 { d.judge(l.id, l.identity) }
     let role = d.nodes[i].role
     let inside = role == BLOAT || role == INSIDE
     let sum = l.loose
@@ -104,7 +104,7 @@ priv fn Disk.add_folder(mut d: Disk, b: Batch, l: Listed) -> bool {
         while d.nodes.len() <= c { d.nodes.push(Node {}) }
         d.nodes[c] = Node {
             bytes: kid.bytes, bloat: if inside { kid.bytes } else { 0 }, parent: l.id, next: d.nodes[i].first
-            identity: kid.identity, name_at: at, name_len: kid.name_len, newest: kid.newest, dir: kid.dir, role: if inside { INSIDE } else { role }
+            name_at: at, name_len: kid.name_len, newest: kid.newest, dir: kid.dir, role: if inside { INSIDE } else { role }
         }
         d.nodes[i].first = kid.id
         sum += kid.bytes
@@ -118,7 +118,7 @@ priv fn Disk.add_folder(mut d: Disk, b: Batch, l: Listed) -> bool {
 }
 
 /// Decides what a folder is, now that the names in it are known.
-priv fn Disk.judge(mut d: Disk, node: u32) {
+priv fn Disk.judge(mut d: Disk, node: u32, identity: FolderId) {
     let i = node.to_u64()
     if d.nodes[i].role == INSIDE { return }
     // A real checkout may itself be named target, .next, or node_modules.
@@ -130,7 +130,7 @@ priv fn Disk.judge(mut d: Disk, node: u32) {
     if classify(name, d.name(p), grand, d.nodes[i].marks, d.nodes[p.to_u64()].marks, project) is .Some(kind) {
         d.nodes[i].role = BLOAT
         d.owner.insert(node, d.items.len().to_u32())
-        d.items.push(Item { node, kind })
+        d.items.push(Item { node, kind, identity })
         d.sums[kind.ix()].count += 1
     } else { d.nodes[i].role = if holds_projects(name, d.nodes[i].marks, project) { PROJECT } else { SYSTEM } }
 }

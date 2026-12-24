@@ -10,7 +10,8 @@ struct Bulk {
 }
 
 fn Disk.trash_job(d: Disk, node: u32) -> Job {
-    .Trash { node, path: d.path(node), identity: d.nodes[node.to_u64()].identity }
+    let identity = if d.item_at(node) is .Some(ix) { d.items[ix].identity } else { FolderId {} }
+    .Trash { node, path: d.path(node), identity }
 }
 
 fn Disk.can_trash(d: Disk, node: u32) -> bool {
