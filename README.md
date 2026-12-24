@@ -16,7 +16,7 @@ Grab the latest release: https://github.com/Aravinth-Earth/leech/releases
 - **tarball** (no root): unpack `leech-<ver>-linux-x64.tar.gz`, run `./install-local.sh`; it
   installs to `~/.local/bin/leech` with the desktop entry
 
-To update: at startup Leech checks GitHub for a newer release in the background. The footer holds the update place — a quiet **Check updates** button, which becomes a highlighted **Update 0.1.8** when a newer release exists. Clicking it (or `leech --update`) downloads the release, verifies `SHA256SUMS.txt` and replaces the binary (and `libwgpu_native.so`) in a user install; a read-only `.deb` install prints the download link instead. `leech --version` prints the current version.
+To update: at startup Leech checks GitHub for a newer release in the background. The footer holds the update place — a quiet **Check updates** button; while it runs the footer says “Checking…” and then the answer (“Leech is up to date (v0.2.2).” or the error); when a newer release exists the button becomes a highlighted **Update 0.1.8**. Clicking it (or `leech --update`) downloads the release, verifies `SHA256SUMS.txt` and replaces the binary (and `libwgpu_native.so`) in a user install; a read-only `.deb` install prints the download link instead. `leech --version` prints the current version.
 
 To cut a release: bump `VERSION` in `update.blood`, tag `v<version>` and push the tag —
 `.github/workflows/release.yml` builds the tarball, the `.deb` and `SHA256SUMS.txt` and attaches

@@ -52,6 +52,9 @@ pub struct App {
     blank: bool = false
     /// A newer release the startup check found, or empty.
     update_to: str = ""
+    /// The footer line for an update: "Checking for updates…", "Leech is up to date (vX).", …
+    update_status: str = ""
+    checking_updates: bool = false
     /// One-shot window operations for the window loop.
     quit: bool = false
     want_min: bool = false
@@ -201,7 +204,7 @@ pub fn App.take(mut a: App, move done: Done) {
             if path == "" { a.busy = false; return }
             a.begin_scan(path, space)
         }
-        .Updated { text } => { a.busy = false; a.note = move text }
+        .Updated { text } => { a.busy = false; a.checking_updates = false; a.update_status = move text }
         .UpdateOffered { version } => {
             if newer_version(version, VERSION) { a.update_to = move version }
         }
@@ -553,7 +556,8 @@ pub fn App.act(mut a: App, msg: Msg) {
         .Update => {
             if !a.busy && a.home != "" {
                 a.busy = true
-                a.note = "Checking for updates…"
+                a.checking_updates = true
+                a.update_status = "Checking for updates…"
                 a.jobs.push(.Update { dir: "${a.home}/.cache/leech/update" })
             }
         }
