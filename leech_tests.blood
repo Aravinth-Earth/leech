@@ -676,3 +676,22 @@ test "a queued scan keeps the new disk waiting for its own scanner" {
     a.jobs.clear()
     assert !restart_queued(a.jobs)
 }
+
+test "the cutaway stacks every folder on the path, not three" {
+    let a = App { disk: Disk.new("/x", 0), place: "/x" }
+    for i in 0..5u32 { a.disk.merge(one(i, i + 1, 1_000_000)) }
+    let b = Batch.new()
+    b.add_kid(6, std.bytes.of_str("big.deb").view_of(), false, 9_000_000, 0)
+    b.listed.push(Listed { id: 5, loose: 0, files: 1, newest: 0, marks: 0, kids_at: 0, kids_end: 1, links_at: 0 })
+    a.disk.merge(move b)
+    a.resize(900.0, 640.0)
+    a.grew(false)
+    a.flow.enabled = true
+    a.act(.ThreeD(true))
+    for _ in 0..60u64 { let _ = a.advance(0.02) }
+    assert a.flow.layers.len() == 6
+    for i in 0..6u64 { assert a.flow.layers[i].root == i.to_u32() }
+    let m0 = a.plane(0)
+    let m5 = a.plane(5)
+    assert m0.at.h > 0.0 && m5.at.h > 0.0 && m0.at.y > m5.at.y
+}

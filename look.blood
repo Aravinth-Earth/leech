@@ -755,11 +755,17 @@ priv fn cutaway(a: App, mut v: ui.View<Msg>, full: ui.Rect) {
     for i in 0..a.flow.layers.len() {
         let m = a.plane(i)
         let layer: view Layer = a.flow.layers[i]
-        let y = m.at.y + m.at.h * 0.5 - 30.0
         let name = if layer.root == 0 && a.whole { whole_label() } else { a.disk.name(layer.root) }
-        flow_text(mut v, "LEVEL 0${i + 1}", 4.0, y, name_width, 10.5, 0xff7782)
-        flow_text(mut v, name, 4.0, y + 18.0, name_width, 14.0, BONE)
-        flow_text(mut v, size_text(if a.matches_only { a.disk.bloat(layer.root) } else { a.disk.bytes(layer.root) }), 4.0, y + 39.0, name_width, 12.0, 0xcaa7ac)
+        let tag = if i < 9 { "LEVEL 0${i + 1}" } else { "LEVEL ${i + 1}" }
+        if m.at.h >= 74.0 {
+            let y = m.at.y + m.at.h * 0.5 - 30.0
+            flow_text(mut v, tag, 4.0, y, name_width, 10.5, 0xff7782)
+            flow_text(mut v, name, 4.0, y + 18.0, name_width, 14.0, BONE)
+            flow_text(mut v, size_text(if a.matches_only { a.disk.bloat(layer.root) } else { a.disk.bytes(layer.root) }), 4.0, y + 39.0, name_width, 12.0, 0xcaa7ac)
+        } else {
+            // Deep paths stack many thin planes: one compact line beside each.
+            flow_text(mut v, "$tag  $name", 4.0, m.at.y + m.at.h * 0.5 - 8.0, name_width + 30.0, 11.0, 0xffe2dd)
+        }
         for c in layer.tiles {
             if c.depth != 0 { continue }
             let r = c.rect
