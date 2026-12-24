@@ -1,5 +1,7 @@
 # Leech 🩸
 
+**[Explore the interactive disk map →](https://leech-mac.vercel.app/)**
+
 A native disk explorer built with [Blood](https://github.com/anomalyco/blood). Leech uses Metal on macOS, Vulkan on Linux and Direct3D 12 on Windows.
 
 ## Install with Homebrew
