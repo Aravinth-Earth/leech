@@ -813,6 +813,95 @@ test "the client-side window dots send close, minimize and maximize" {
     assert a.quit
 }
 
+test "the frame edges resize a frame-less window and the header still moves it" {
+    let a = with_item(.Node)
+    a.picked = .None
+    a.csd = true
+    a.resize(900.0, 640.0)
+    a.grew(false)
+    let scene = ui.Scene.open<Msg>(2048, a.w, a.h)
+    let sh = ui.Window.headless(.Dark)
+    let _ = scene.step_with(a, mut sh, ui.OutlineText {}, draw)
+    // Right edge on the panel, bottom edge under the footer, top edge in the crumbs.
+    scene.input_with(mut a, .Down { x: 898.0, y: 300.0 }, draw, test_action)
+    scene.input_with(mut a, .Move { x: 892.0, y: 300.0 }, draw, test_action)
+    scene.input_with(mut a, .Up { x: 892.0, y: 300.0 }, draw, test_action)
+    assert a.want_resize == 8 && !a.want_move
+    a.want_resize = 0
+    scene.input_with(mut a, .Down { x: 2.0, y: 638.0 }, draw, test_action)
+    scene.input_with(mut a, .Move { x: 8.0, y: 632.0 }, draw, test_action)
+    scene.input_with(mut a, .Up { x: 8.0, y: 632.0 }, draw, test_action)
+    assert a.want_resize == 6
+    a.want_resize = 0
+    scene.input_with(mut a, .Down { x: 300.0, y: 2.0 }, draw, test_action)
+    scene.input_with(mut a, .Move { x: 300.0, y: 8.0 }, draw, test_action)
+    scene.input_with(mut a, .Up { x: 300.0, y: 8.0 }, draw, test_action)
+    assert a.want_resize == 1
+    // A press in the header away from the frame moves the window.
+    let b = with_item(.Node)
+    b.picked = .None
+    b.csd = true
+    b.resize(900.0, 640.0)
+    b.grew(false)
+    let s2 = ui.Scene.open<Msg>(2048, b.w, b.h)
+    let _ = s2.step_with(b, mut sh, ui.OutlineText {}, draw)
+    s2.input_with(mut b, .Down { x: 300.0, y: 26.0 }, draw, test_action)
+    s2.input_with(mut b, .Move { x: 310.0, y: 26.0 }, draw, test_action)
+    s2.input_with(mut b, .Up { x: 310.0, y: 26.0 }, draw, test_action)
+    assert b.want_move && b.want_resize == 0
+}
+
+test "the welcome screen drags from its header and resizes from its frame" {
+    let a = App { blank: true, place: "", home: "/home/me", disk: Disk.new("", 0) }
+    a.csd = true
+    a.resize(900.0, 640.0)
+    let scene = ui.Scene.open<Msg>(2048, a.w, a.h)
+    let sh = ui.Window.headless(.Dark)
+    let _ = scene.step_with(a, mut sh, ui.OutlineText {}, draw)
+    scene.input_with(mut a, .Down { x: 300.0, y: 26.0 }, draw, test_action)
+    scene.input_with(mut a, .Move { x: 310.0, y: 26.0 }, draw, test_action)
+    scene.input_with(mut a, .Up { x: 310.0, y: 26.0 }, draw, test_action)
+    assert a.want_move && a.want_resize == 0
+    a.want_move = false
+    scene.input_with(mut a, .Down { x: 896.0, y: 2.0 }, draw, test_action)
+    scene.input_with(mut a, .Move { x: 890.0, y: 8.0 }, draw, test_action)
+    scene.input_with(mut a, .Up { x: 890.0, y: 8.0 }, draw, test_action)
+    assert a.want_resize == 9 && !a.want_move
+}
+
+test "a narrow window keeps Open, Home and This Computer in the panel" {
+    for k in 0..3u64 {
+        let a = with_item(.Node)
+        a.picked = .None
+        a.home = "/home/me"
+        a.resize(900.0, 640.0)
+        a.grew(false)
+        let scene = ui.Scene.open<Msg>(2048, a.w, a.h)
+        let sh = ui.Window.headless(.Dark)
+        let _ = scene.step_with(a, mut sh, ui.OutlineText {}, draw)
+        let x: f32 = if k == 0 { 610.0 } else if k == 1 { 675.0 } else { 770.0 }
+        scene.input_with(mut a, .Down { x, y: 152.0 }, draw, test_action)
+        scene.input_with(mut a, .Up { x, y: 152.0 }, draw, test_action)
+        assert a.jobs.len() == 1
+        if k == 0 { assert a.jobs[0] is .Choose && a.busy }
+        else if k == 1 { assert a.jobs[0] is .Switch { path: "/home/me" } }
+        else { assert a.jobs[0] is .Switch { path: "/" } }
+    }
+}
+
+test "leaving This Computer clears the mounted volumes" {
+    let vols = [Mount { id: 1, path: "/mnt/data", name: "data" }]
+    let a = App { disk: Disk.machine(0, copy_vols(vols)), vols: copy_vols(vols), place: "/", whole: true, home: "/home/me" }
+    a.act(.Home)
+    assert a.jobs.len() == 1 && a.jobs[0] is .Switch { path: "/home/me" }
+    a.take(.Chosen { path: "/home/me", space: Space {}, problem: "" })
+    assert a.vols.is_empty() && !a.whole && a.disk.root == "/home/me" && !a.blank
+    let b = App { place: "", home: "/home/me", disk: Disk.new("", 0) }
+    b.vols = copy_vols(vols)
+    b.take(.Chosen { path: "/", space: Space {}, problem: "" })
+    assert b.vols.len() == 1 && b.whole && b.disk.vols.len() == 1
+}
+
 test "the welcome screen offers This Computer without scanning anything" {
     let a = App { blank: true, place: "", home: "/home/me", disk: Disk.new("", 0) }
     a.resize(900.0, 640.0)

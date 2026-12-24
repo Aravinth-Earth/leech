@@ -63,6 +63,7 @@ pub fn draw(a: App, mut v: ui.View<Msg>) {
     v.key(ui.KeyIn.Escape, ui.Mods {}, .Up)
     v.key(ui.KeyIn.Char { ch: 'r' }, ui.Mods { cmd: true }, .Rescan)
     v.stack("win", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ink(BG, 1.0)) }) }) { mut v =>
+        if a.csd { v.on_drag() { e => edge_drag(a, e.start_x, e.start_y) } }
         v.row("root", ui.Box { h: .Fill }) { mut v =>
             v.col("left", ui.Box { w: .Fixed(mw + PAD), h: .Fill, pad: ui.Insets { left: PAD } }) { mut v =>
                 crumbs(a, mut v, mw)
@@ -101,7 +102,9 @@ priv fn wm_buttons(mut v: ui.View<Msg>) {
 /// Before anything is scanned: pick a folder, Home or This Computer. Nothing is read until then.
 priv fn welcome(a: App, mut v: ui.View<Msg>) {
     v.col("wpage", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ink(BG, 1.0)) }) }) { mut v =>
+        if a.csd { v.on_drag() { e => edge_drag(a, e.start_x, e.start_y) } }
         v.row("whead", ui.Box { w: .Fill, h: .Fixed(TOP_H - 48.0), align: .Center, justify: .End, gap: 6.0, pad: ui.Insets { right: 12.0 } }) { mut v =>
+            if a.csd { v.on_drag() { e => if e.kind is .Start { let edges = resize_edges(a, e.start_x, e.start_y); .Some(if edges != 0 { .StartResize { edges } } else { .StartMove }) } else { .None } } }
             if a.csd { wm_buttons(mut v) }
         }
         v.col("hello", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 12.0 }) { mut v =>
@@ -163,11 +166,28 @@ priv fn control(mut v: ui.View<Msg>, on: bool) -> ui.StyleId {
     })
 }
 
+/// The window edges under a pointer: xdg bit 1 top, 2 bottom, 4 left, 8 right; 0 away from the frame.
+priv fn resize_edges(a: App, x: f32, y: f32) -> u64 {
+    let b: f32 = 5.0
+    let top = if y < b { 1u64 } else { 0u64 }
+    let bottom = if y > a.h - b { 2u64 } else { 0u64 }
+    let left = if x < b { 4u64 } else { 0u64 }
+    let right = if x > a.w - b { 8u64 } else { 0u64 }
+    top | bottom | left | right
+}
+
+/// A drag on the window frame: the outer band resizes, anywhere else on a draggable header does nothing.
+priv fn edge_drag(a: App, x: f32, y: f32) -> Option<Msg> {
+    let edges = resize_edges(a, x, y)
+    if edges != 0 { .Some(.StartResize { edges }) } else { .None }
+}
+
 priv fn crumbs(a: App, mut v: ui.View<Msg>, w: f32) {
     v.row("crumbs", ui.Box { h: .Fixed(TOP_H - 48.0), align: .Center, gap: 4.0 }) { mut v =>
         if a.csd {
-            // A frame-less window: dragging the header asks the compositor to move it.
-            v.on_drag() { e => if e.kind is .Start { .Some(.StartMove) } else { .None } }
+            // A frame-less window: dragging the header asks the compositor to move it; the outer
+            // band resizes from the edge under the press.
+            v.on_drag() { e => if e.kind is .Start { let edges = resize_edges(a, e.start_x, e.start_y); .Some(if edges != 0 { .StartResize { edges } } else { .StartMove }) } else { .None } }
         }
         let brand: f32 = if w > 720.0 { 135.0 } else { 94.0 }
         v.spacer("wpad", .Fixed(BUTTONS_W - 4.0), .Fixed(1.0))
@@ -425,6 +445,15 @@ priv fn panel(a: App, mut v: ui.View<Msg>) {
             return
         }
         if a.bulk.review { bulk_review(a, mut v, inner); return }
+        // On a narrow window the tools row has no room for Open…, Home and This Computer: they sit here.
+        if a.w - PANEL_W - PAD < 780.0 {
+            v.row("folders", ui.Box { w: .Fixed(inner), gap: 5.0, h: .Fixed(28.0), align: .Center }) { mut v =>
+                if !a.busy { v.button_box("folder", "Open…", .Fixed(62.0), .Fixed(26.0), control(mut v, false), .OpenFolder) }
+                if !a.busy && a.home != "" { v.button_box("home", "Home", .Fixed(58.0), .Fixed(26.0), control(mut v, false), .Home) }
+                if !a.busy { v.button_box("computer", "This Computer", .Fixed(116.0), .Fixed(26.0), control(mut v, false), .Computer) }
+            }
+            v.spacer("foldersGap", .Fill, .Fixed(8.0))
+        }
         v.row("source", ui.Box { w: .Fixed(inner), gap: 5.0, h: .Fixed(28.0) }) { mut v =>
             let half = (inner - 5.0) * 0.5
             v.button_box("cleanup", "Cleanup", .Fixed(half), .Fixed(28.0), control(mut v, !a.filters.trees), .Trees(false))
