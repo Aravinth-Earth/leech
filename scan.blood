@@ -38,6 +38,7 @@ priv struct Entry {
     end: u64
     name_at: u64 = 0
     name_end: u64 = 0
+    failed: bool = false
     regular: bool = false
     dir: bool = false
     /// Something else is mounted here.
@@ -60,7 +61,7 @@ priv fn entry_at(raw: [u8], at: u64) -> Entry {
     let file = std.bytes.load_u32_le(raw, at + 16)
     let more = std.bytes.load_u32_le(raw, at + 20)
     let q = at + 24
-    if (common & 0x2000_0000) != 0 { q += 4 }
+    if (common & 0x2000_0000) != 0 { e.failed = std.bytes.load_u32_le(raw, q) != 0; q += 4 }
     if (common & 0x1) != 0 {
         e.name_at = q + std.bytes.load_u32_le(raw, q).to_u64()
         // The length counts the NUL at the end.
@@ -219,7 +220,7 @@ priv fn Scan.list(s: Scan, job: Work, mut buf: std.bytes.Bytes, mut mine: Vec<Wo
             for _ in 0..n.to_u64() {
                 let e = entry_at(raw, at)
                 at = e.end
-                if e.name_end == e.name_at { continue }
+                if e.failed || e.name_end == e.name_at { me.denied = true; continue }
                 let name = raw[e.name_at..e.name_end]
                 let mark = mark_of(name)
                 me.marks = me.marks | mark
