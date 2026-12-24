@@ -35,5 +35,19 @@ if ($result -notmatch '^2 files,' -or $result -notmatch '1 items' -or $result -n
 }
 # Use the software Direct3D adapter on runners without a physical GPU.
 $env:BLOOD_UI_FORCE_WARP = '1'
-Invoke-LeechTest '--render 0.5 0.53 10 30' "$ir/frame.bgra"
+[IO.File]::WriteAllBytes("$sample/video.bin", [byte[]]::new(3000000))
+Invoke-LeechTest '--render 2 2.03 10 120' "$ir/frame.bgra"
 if ((Get-Item "$ir/frame.bgra").Length -lt 1440*900*4) { throw 'Missing offscreen frame' }
+
+$app = Start-Process $exe -ArgumentList "`"$sample`"" -PassThru
+try {
+    if (!$app.WaitForInputIdle(30000)) { throw 'The window did not initialize' }
+    $app.Refresh()
+    if (!$app.MainWindowHandle -or !$app.Responding) { throw 'Missing or unresponsive window' }
+    Write-Host "Window ready: $($app.MainWindowTitle)"
+    if (!$app.CloseMainWindow() -or !$app.WaitForExit(15000) -or $app.ExitCode -ne 0) {
+        throw 'The window did not close normally'
+    }
+} finally {
+    if (!$app.HasExited) { $app.Kill() }
+}

@@ -16,7 +16,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
       - name: Compile Leech with Blood for Windows
@@ -32,7 +32,7 @@ jobs:
           git diff --exit-code -- package.lock
           "$compiler/blood" build leech.main --release --emit-ir --target x86_64-pc-windows-msvc -o ir-win
           cp "$compiler"/{LICENSE,THIRD-PARTY-NOTICES.md,UNICODE-LICENSE.txt} ir-win/
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: windows-ir
           path: ir-win/
@@ -43,18 +43,23 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8.0.2
         with:
           name: windows-ir
           path: ir-win
       - name: Link and test Leech on Windows x64
         shell: pwsh
         run: ./tools/windows.ps1
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: leech-windows-x64
           path: dist/
           if-no-files-found: error
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: windows-test-frame
+          path: ir-win/frame.bgra
+          retention-days: 1

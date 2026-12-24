@@ -17,7 +17,7 @@ The [Homebrew formula](https://github.com/cyriltovena/homebrew-tap) installs a p
 
 ## Windows preview
 
-Use Windows 10 or 11 on x64 with AVX2. Extract the Windows zip from [Releases](https://github.com/cyriltovena/leech/releases). Open **Leech.exe** to scan your user profile. The preview is unsigned. You can also drag a folder onto the executable or use PowerShell.
+Use Windows 10 or 11 on x64 with AVX2. Extract the Windows zip from [Releases](https://github.com/cyriltovena/leech/releases). Open **Leech.exe** to scan your user profile. The preview is unsigned. If Windows reports a missing VCRUNTIME140.dll, install the [Microsoft Visual C++ x64 runtime](https://aka.ms/vc14/vc_redist.x64.exe). You can also drag a folder onto the executable or use PowerShell.
 
 ```powershell
 .\Leech.exe "D:\Projects"
