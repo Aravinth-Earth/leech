@@ -768,18 +768,17 @@ test "the pretty-printed release JSON yields asset links too" {
     assert asset_url(body, "SHA256SUMS.txt") == "https://e/S"
 }
 
-test "the Update button queues an update and shows its answer" {
+test "the Update button queues an update and shows its answer in the footer" {
     let a = App { disk: Disk.new("/x", 0), place: "/x", home: "/home/me" }
     a.act(.Update)
-    assert a.busy && a.jobs.len() == 1 && a.jobs[0] is .Update { .. }
-    assert a.note != ""
-    a.take(.Updated { text: "Leech is up to date (v0.1.7)." })
-    assert !a.busy && a.note == "Leech is up to date (v0.1.7)."
+    assert a.busy && a.checking_updates && a.update_status == "Checking for updates…"
+    assert a.jobs.len() == 1 && a.jobs[0] is .Update { .. }
+    a.take(.Updated { text: "Leech is up to date (v0.2.2)." })
+    assert !a.busy && !a.checking_updates && a.update_status == "Leech is up to date (v0.2.2)."
     let b = App { disk: Disk.new("/x", 0), place: "/x" }
     b.act(.Update)
     assert b.jobs.is_empty()
 }
-
 test "window control messages set one-shot flags" {
     let a = App { disk: Disk.new("/x", 0), place: "/x" }
     a.act(.CloseWindow)

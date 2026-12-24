@@ -116,7 +116,7 @@ priv fn welcome(a: App, mut v: ui.View<Msg>) {
             v.text("hint", "This Computer shows every mounted disk as one map.", font(mut v, 12.0, ui.FACE_REGULAR, 0.5))
         }
         v.row("wfoot", ui.Box { w: .Fill, h: .Fixed(FOOT_H), align: .Center, gap: 10.0, pad: ui.Insets { left: PAD, right: PAD } }) { mut v =>
-            let info = if a.note != "" { a.note.clone() } else { "Leech v${VERSION}".clone() }
+            let info = if a.update_status != "" { a.update_status.clone() } else if a.note != "" { a.note.clone() } else { "Leech v${VERSION}".clone() }
             v.text("ver", info, font(mut v, 12.0, ui.FACE_REGULAR, 0.55))
             v.space()
             update_slot(a, mut v)
@@ -126,7 +126,9 @@ priv fn welcome(a: App, mut v: ui.View<Msg>) {
 
 /// The footer's update place: a quiet "Check updates" button, or the newer release highlighted.
 priv fn update_slot(a: App, mut v: ui.View<Msg>) {
-    if a.update_to != "" {
+    if a.checking_updates {
+        v.text("checking", "Checking…", font(mut v, 11.0, ui.FACE_MEDIUM, 0.55))
+    } else if a.update_to != "" {
         v.button_box("update", "Update ${a.update_to}", .Fixed(118.0), .Fixed(24.0), control(mut v, true), .Update)
     } else if !a.busy {
         v.button_box("checkupd", "Check updates", .Fixed(102.0), .Fixed(22.0), quiet_btn(mut v), .Update)
@@ -367,6 +369,8 @@ priv fn foot(a: App, mut v: ui.View<Msg>, w: f32) {
         if a.filters.trees { left = "Worktree sizes include source files. Review each one." }
         else if a.matches_only { left = "Area shows matching folder sizes" }
         else if a.filters.active() { left = "Red shows matches in the full folder" }
+        // The footer reports an update check's progress and its answer where the button was.
+        if a.update_status != "" { left = a.update_status.clone() }
         if a.mouse is .Some(at) {
             if a.target(at.0, at.1) is .Some(i) {
                 let node = a.cells[i].node
