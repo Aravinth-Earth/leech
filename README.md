@@ -2,22 +2,24 @@
 
 A native macOS disk explorer built with [Blood](https://github.com/anomalyco/blood) and Metal.
 
+## Install with Homebrew
+
+On an Apple silicon Mac with macOS 15 or later, install Leech and scan your home folder.
+
+```sh
+brew install cyriltovena/tap/leech
+leech "$HOME"
+```
+
+Pass a folder to limit the scan. Use `leech /` for **This Mac**. macOS can restrict access to some folders. Leech reports skipped folders. Press **⌘R** to rescan.
+
+The [Homebrew formula](https://github.com/cyriltovena/homebrew-tap) installs a prebuilt command with an ad hoc signature. The binary has no Apple notarization.
+
+## Explore your disk
+
 Leech draws the disk as it scans. Larger tiles use more space. Red shows folders worth a closer look, such as build output, package caches and local model downloads. Switch to **3D** to follow a large file through its parent folders. Each layer has its own size scale.
 
 ![Leech showing the path from a sample workspace to node_modules](docs/leech.png)
-
-## Build and run
-
-Use an Apple silicon Mac with macOS 15 or later, Xcode Command Line Tools 16.3 or later and [Blood](https://blood-lang.org). The project pins Blood 0.0.20 and the UI library revision.
-
-```sh
-git clone https://github.com/cyriltovena/leech.git
-cd leech
-blood build leech.main --release -o leech
-./leech "$HOME"
-```
-
-Pass a folder to limit the scan. Use `./leech /` for **This Mac**. macOS can restrict access to some folders. Leech reports skipped folders. Press **⌘R** to rescan.
 
 ## Find and review folders
 
@@ -31,6 +33,17 @@ Pass a folder to limit the scan. Use `./leech /` for **This Mac**. macOS can res
 ## Git worktrees
 
 Worktrees and individual large files are for inspection only. Run Git checks only on repositories you trust. Local checks use cached remote information. The optional GitHub check uses an authenticated `gh` CLI to look up the commit and pull requests on GitHub. Leech does not fetch, push or remove worktrees.
+
+## Build from source
+
+Use an Apple silicon Mac with macOS 15 or later, Xcode Command Line Tools 16.3 or later and [Blood](https://blood-lang.org). The project pins Blood 0.0.20 and the UI library revision.
+
+```sh
+git clone https://github.com/cyriltovena/leech.git
+cd leech
+blood build leech.main --release -o leech
+./leech "$HOME"
+```
 
 ## Development
 
