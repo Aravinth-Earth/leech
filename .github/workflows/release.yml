@@ -25,8 +25,9 @@ jobs:
       - name: Blood
         run: |
           curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh
-          sh install.sh
+          sh install.sh --version 0.0.21
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+          blood --version
 
       - name: wgpu-native v29
         run: |
