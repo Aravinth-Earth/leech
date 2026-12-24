@@ -222,7 +222,7 @@ priv fn Scan.list(s: Scan, job: Work, mut buf: std.bytes.Bytes, mut mine: Vec<Wo
                 if e.name_end == e.name_at { continue }
                 let name = raw[e.name_at..e.name_end]
                 let mark = mark_of(name)
-                if mark != CACHE_TAG || (e.regular && (e.flags & DATALESS) == 0 && valid_cache_tag(dir)) {
+                if mark != CACHE_TAG || (e.regular && (e.flags & DATALESS) == 0 && valid_cache_tag(dir, e.ino)) {
                     me.marks = me.marks | mark
                 }
                 if mark == GIT && e.regular && (e.flags & DATALESS) == 0 && linked_tree(dir) { me.marks = me.marks | LINKED }
@@ -278,11 +278,15 @@ priv fn linked_tree(dir: std.os.DirFd) -> bool needs { std.os.Libc } {
 }
 
 /// Only the fixed header is significant. See https://bford.info/cachedir/
-priv fn valid_cache_tag(dir: std.os.DirFd) -> bool needs { std.os.Libc } {
+priv fn valid_cache_tag(dir: std.os.DirFd, ino: u64) -> bool needs { std.os.Libc } {
     let header = "Signature: 8a477f597d28d172789f06886806bc55"
     try {
         let file = dir.open_at_bytes("CACHEDIR.TAG", std.os.o_nofollow() | 4, 0)? // Darwin O_NONBLOCK
         defer std.os.close_quiet(move file)
+        // Recheck the opened file, since the name can change after enumeration.
+        let st = file.fstat()?
+        if ino == 0 || std.sys.stat_ino(st) != ino || (std.sys.stat_mode(st) & 0xF000) != 0x8000 { return false }
+        if (std.sys.stat_flags(st) & DATALESS) != 0 { return false }
         let bytes = std.bytes.Bytes.zeroed(header.len())
         let n = { let buf: [u8] = bytes.slice_mut(0, header.len()); file.read(mut buf)? }
         n == header.len() && same(bytes.view_of(), header)

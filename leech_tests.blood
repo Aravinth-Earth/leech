@@ -46,6 +46,22 @@ test "only a regular cache tag with the specified header identifies a cache" {
         std.sys.Fs.make_dir_all("$root/directory/CACHEDIR.TAG")?
         let d = read_disk(root)
         assert d.items.len() == 1 && d.name(d.items[0].node) == "valid"
+        let path = "$root/valid/CACHEDIR.TAG"
+        let st = std.sys.zero_stat()
+        assert std.os.lstat_code(path, mut st) == 0
+        let ino = std.sys.stat_ino(st)
+        assert run_tool("/bin/mv", [path.clone(), "$root/old-tag"]) == ""
+        let exact: Vec<u8> = []
+        for i in 0..43u64 { exact.push(tag[i]) }
+        std.sys.Fs.write(path, exact)?
+        let folder = std.os.DirFd.open_path_bytes(std.bytes.of_str("$root/valid").view_of(), false)?
+        defer std.os.DirFd.close_quiet(move folder)
+        assert !valid_cache_tag(folder, ino)
+        assert std.os.lstat_code(path, mut st) == 0
+        assert valid_cache_tag(folder, std.sys.stat_ino(st))
+        exact[42] = 0
+        std.sys.Fs.write(path, exact)?
+        assert read_disk(root).items.is_empty()
     }
 }
 
