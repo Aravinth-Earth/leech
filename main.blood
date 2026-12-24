@@ -19,6 +19,7 @@ pub fn main() -> u8 {
         let root = if blank { "" } else { args[0].clone() }
         if !blank && !root.starts_with("/") { root = std.path.normalize(std.path.join(std.sys.Env.var("PWD") ?? "/", root)) }
         if !blank && !(std.sys.Fs.exists(root) ?? false) { std.sys.Stdio.eprintln("leech: $root does not exist"); return 1 }
+        if !blank && !is_folder(root) { std.sys.Stdio.eprintln("leech: $root is not a folder"); return 1 }
         let now = seconds_now()
         let vols = if root == "/" { maybe_volumes() } else { Vec.new<Mount>() }
         let space = if blank { Space {} } else if root == "/" && vols.len() > 0 { machine_space(vols) } else { space_of(root) }
@@ -40,6 +41,15 @@ pub fn main() -> u8 {
         }
         code
     }
+}
+
+/// Whether `path` can be scanned: a folder, or a symlink that may point at one (`Fs.stat` does
+/// not follow links; the scanner opens through a link either way).
+fn is_folder(path: str) -> bool needs { std.sys.Fs } {
+    try {
+        let st = std.sys.Fs.stat(path)?
+        st.kind == std.sys.FileKind.Dir || st.kind == std.sys.FileKind.Symlink
+    } catch { std.sys.IoError { .. } => false }
 }
 
 /// Prints a line on standard output and succeeds when it was written.

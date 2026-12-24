@@ -216,6 +216,8 @@ fn App.begin_scan(mut a: App, root: str, space: Space) {
     a.blank = false
     a.place = short_place(root, a.home)
     a.whole = root == "/"
+    // Only This Computer reads mounted volumes; a folder scan must not inherit an earlier machine scan's.
+    if root != "/" { a.vols = Vec.new<Mount>() }
     a.space = space
     a.busy = true
     a.reading = true
