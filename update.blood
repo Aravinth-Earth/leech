@@ -6,7 +6,7 @@
 /// read-only: it gets the .deb link instead.
 namespace leech
 
-pub const VERSION: str = "0.1.5"
+pub const VERSION: str = "0.1.6"
 /// The repository whose releases the updater reads and downloads from.
 pub const RELEASES_REPO: str = "Aravinth-Earth/leech"
 
@@ -166,10 +166,11 @@ pub fn update_now(work_dir: str) -> str needs { std.sys.Process, std.sys.Fs } {
     // Tarball layout: leech-<ver>-linux-x64/lib/leech/{leech,libwgpu_native.so}.
     let fresh = "${out}/leech-${latest.tag}-linux-x64/lib/leech"
     let new_exe = try { std.sys.Fs.read("${fresh}/leech")? } catch { std.sys.IoError { .. } => return "Update: the tarball has no leech binary." }
-    try {
-        std.sys.Fs.write("${folder}/leech.new", new_exe)?
-        std.sys.Fs.rename("${folder}/leech.new", exe)?
-    } catch { std.sys.IoError { .. } => return "Update: could not replace ${exe}." }
+    let staged = "${folder}/leech.new"
+    try { std.sys.Fs.write(staged, new_exe)? } catch { std.sys.IoError { .. } => return "Update: could not write ${staged}." }
+    // A freshly written file is not executable: chmod it before it takes the binary's place.
+    if !ran("/usr/bin/chmod", ["755", staged.clone()]) { return "Update: could not make the new binary executable." }
+    try { std.sys.Fs.rename(staged, exe)? } catch { std.sys.IoError { .. } => return "Update: could not replace ${exe}." }
     // libwgpu_native.so sits beside the binary in every install layout; carry it over when present.
     let new_lib = try { std.sys.Fs.read("${fresh}/libwgpu_native.so")? } catch { std.sys.IoError { .. } => Vec.new<u8>() }
     if new_lib.len() > 0 {
