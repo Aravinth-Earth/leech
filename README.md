@@ -4,7 +4,7 @@ A native disk explorer built with [Blood](https://github.com/anomalyco/blood). F
 
 Started with no folder, the window opens on a welcome screen — nothing is read until you pick **This Computer**, **Home** or **Open…**. `leech FOLDER` skips it and scans straight away.
 
-Leech draws the disk as it scans. Larger tiles use more space. Red shows folders worth a closer look, such as build output, package caches and local model downloads. Switch to **3D** to follow a large file through its parent folders. Each layer has its own size scale.
+Leech draws the disk as it scans. Larger tiles use more space. Red shows folders worth a closer look, such as build output, package caches and local model downloads. Switch to **3D** to see every level from the scanned folder through the folders you have opened, down to the traced file — the largest under the current folder, or the item picked in the map. Each layer has its own size scale.
 
 ![Leech showing the path from a sample workspace to node_modules](docs/leech.png)
 

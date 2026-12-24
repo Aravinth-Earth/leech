@@ -64,8 +64,30 @@ priv fn largest_files(d: Disk, root: u32, matches: bool, large: bool) -> Vec<u32
 fn App.restack(mut a: App) {
     a.flow.layers.clear()
     if !a.flow.open && a.flow.spread == 0.0 { return }
+    // The levels already visited: one plane for each folder from the scanned root (node 0) down to
+    // the focused folder, the tile leading to the next level as its branch.
+    if !a.flow.overview {
+        let above: Vec<u32> = []
+        let up = a.focus
+        while up != 0 && above.len() + 1 < MAX_LAYERS { up = a.disk.parent(up); above.push(up) }
+        above.reverse()
+        let ok = for j in 0..above.len() {
+            let next = if j + 1 < above.len() { above[j + 1] } else { a.focus }
+            let tiles: Vec<Cell> = []
+            fill(a.disk, above[j], a.map_rect(), 0, NONE, a.matches_only, true, mut tiles)
+            let branch: u32 = NONE
+            let anchor = ui.Rect.zero()
+            for c in tiles {
+                if c.depth != 0 || c.node == REST { continue }
+                if a.disk.under(next, c.top) || a.disk.under(c.top, next) { branch = c.top; anchor = c.rect; break }
+            }
+            if branch == NONE { break false }
+            a.flow.layers.push(Layer { root: above[j], tiles: move tiles, branch, anchor })
+        } else { true }
+        if !ok { a.flow.layers.clear() }
+    }
     let node = a.focus
-    // One plane per folder on the path, all the way down, until the branch ends.
+    // Then one plane per folder below it, all the way down, until the branch ends.
     loop {
         if a.flow.layers.len() >= MAX_LAYERS { break }
         let tiles: Vec<Cell> = []
@@ -93,7 +115,10 @@ fn App.refresh_flow(mut a: App) {
     if !a.flow.open && a.flow.spread <= 0.0 { return }
     if !a.reading {
         a.flow.files = largest_files(a.disk, a.focus, a.matches_only, a.flow.large)
-        if !a.flow.overview && !a.flow.files.contains(a.flow.pinned) { a.flow.pinned = a.flow.files.get(0) ?? NONE }
+        // Keep the trace while it is still inside the unfiltered focus (a file from the list, or
+        // the item picked in the flat map); anything else falls back to the largest file here.
+        let within = a.flow.pinned != NONE && !a.filters.active() && !a.matches_only && a.disk.under(a.flow.pinned, a.focus)
+        if !a.flow.overview && !a.flow.files.contains(a.flow.pinned) && !within { a.flow.pinned = a.flow.files.get(0) ?? NONE }
     }
     a.restack()
 }

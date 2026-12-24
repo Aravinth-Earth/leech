@@ -783,7 +783,8 @@ priv fn file_list(a: App, mut v: ui.View<Msg>, w: f32) {
         }
     }
     if a.flow.pinned != NONE {
-        v.button_box("reveal", "Inspect selected file", .Fixed(w), .Fixed(27.0), control(mut v, false), .FileLocation)
+        let label = if a.disk.is_dir(a.flow.pinned) { "Inspect selected folder" } else { "Inspect selected file" }
+        v.button_box("reveal", label, .Fixed(w), .Fixed(27.0), control(mut v, false), .FileLocation)
     }
 }
 
@@ -828,7 +829,11 @@ priv fn cutaway(a: App, mut v: ui.View<Msg>, full: ui.Rect) {
         let anchor: Option<ui.Rect> = if (a.flow.large || a.flow.overview) && node == NONE { .None } else { trace_rect(a.disk, layer, node, a.flow.detail) }
         if anchor is .Some(r) { points.push(m.point(r, full)) }
         let red = layer.branch
-        let strength = std.num.clamp(k * 4.0 - i.to_f32() * 0.4, 0.0, 1.0)
+        // Stagger the planes in as the cutaway unfolds; every plane is fully shown at full spread,
+        // however many levels (from the scanned root down) the stack holds.
+        let count = a.flow.layers.len().to_f32()
+        let fade: f32 = if count > 1.0 { 3.0 / (count - 1.0) } else { 0.0 }
+        let strength = std.num.clamp(k * 4.0 - i.to_f32() * fade, 0.0, 1.0)
         if strength <= 0.0 { continue }
         for c in layer.tiles {
             if c.depth > 0 && !a.flow.detail { continue }
