@@ -1,8 +1,8 @@
 # Leech 🩸
 
-A native disk explorer built with [Blood](https://github.com/anomalyco/blood). Find large files, review worktrees and clear build caches. This fork adds a Linux build: native Wayland/X11 window, freedesktop Trash, file-manager reveal. The original macOS build draws the map with Metal shaders; Linux has no custom shader pipeline in the UI library yet, so the map is drawn as flat tiles and the 3D cutaway stays off.
+A native disk explorer built with [Blood](https://github.com/anomalyco/blood). Find large files, review worktrees and clear build caches. This fork adds a Linux build: native Wayland/X11 window, the same liquid map and 3D cutaway, freedesktop Trash, file-manager reveal.
 
-Leech draws the disk as it scans. Larger tiles use more space. Red shows folders worth a closer look, such as build output, package caches and local model downloads. On macOS, switch to **3D** to follow a large file through its parent folders. Each layer has its own size scale.
+Leech draws the disk as it scans. Larger tiles use more space. Red shows folders worth a closer look, such as build output, package caches and local model downloads. Switch to **3D** to follow a large file through its parent folders. Each layer has its own size scale.
 
 ![Leech showing the path from a sample workspace to node_modules](docs/leech.png)
 
@@ -33,7 +33,6 @@ sudo cp -r include/webgpu /usr/local/include/ && sudo cp lib/libwgpu_native.so /
 Point `BLOOD_CC` at a clang wrapper when the headers or libraries live outside the system paths the compiler trusts (see `docs/linux-build.md` for a wrapper and a build without root), then:
 
 ```sh
-blood pkg fetch
 blood build leech.main --release -o leech
 ./leech "$HOME"        # or ./leech / for the whole machine
 ./leech "$HOME" --time  # print scan statistics without a window
@@ -41,7 +40,7 @@ blood build leech.main --release -o leech
 
 `gio trash` (GLib) moves folders to the Trash; `trash-put` from trash-cli is the fallback. Reveal uses `org.freedesktop.FileManager1` over D-Bus, then `xdg-open`.
 
-The UI library on Linux needs Clang 19+, a Vulkan driver, `wgpu-native` v29 and the headers above. On a machine without them, `blood test` still runs headless.
+The UI library is vendored under `vendor/ui`; this fork adds custom WGSL material slots to its Linux wgpu backend, which the map's liquid shaders use (`vendor/README.md`).
 
 ## Find and review folders
 
@@ -71,9 +70,12 @@ Run `./leech "$HOME" --time` to print scan statistics without opening a window. 
 
 Linux differences from the macOS build:
 
-- The map is flat tiles: the UI library has no custom material pipeline on Linux yet, so the liquid shaders and the 3D cutaway stay off.
+- The liquid shaders (`vessel_fs`, `halo_fs`, `flow_fs`) are WGSL on Linux through the vendored UI
+  library's material slots, MSL on macOS. When a shader fails to compile, the map falls back to
+  flat tiles.
 - Cleanup uses the freedesktop.org Trash through `gio trash` or `trash-put` instead of macOS Trash.
 - Mount points other than the scanned root are skipped, the same way the macOS build skips other volumes.
 - The scanner reads `getdents64` names plus one `statx(2)` per entry; APFS clones have no Linux counterpart, so hard links are the only shared blocks.
+- The number font is DejaVu Serif (`/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf`).
 
 [MIT license](LICENSE)

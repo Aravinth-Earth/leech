@@ -39,6 +39,8 @@ pub struct App {
     disk: Disk
     review: bool = false
     flow: Flow = Flow {}
+    /// The map shaders compiled; false falls back to flat tiles.
+    liquid: bool = false
     bars: [Bar; 15] = [Bar {}; 15]
     /// The disk is still being read.
     reading: bool = false

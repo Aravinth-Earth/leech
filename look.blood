@@ -194,19 +194,17 @@ priv fn vessels(a: App, mut v: ui.View<Msg>, cs: [Cell], from: ui.Rect, to: ui.R
         let r = carry(c.at, from, to)
         let k = alpha * c.seen
         if k < 0.01 || !on_map(r, full) { continue }
-        let _ = v.paint_rect(vessel_mark(c, r, k, a.hover == Option.Some(c.top) && c.node != REST, a.picked == Option.Some(c.node), a.time))
+        let _ = v.paint_rect(vessel_mark(c, r, k, a.hover == Option.Some(c.top) && c.node != REST, a.picked == Option.Some(c.node), a.time, a.liquid))
     }
-    if LIQUID {
-        for c in cs {
-            if c.group || c.level < 0.12 || c.at.w * c.at.h < 700.0 { continue }
-            let r = carry(c.at, from, to)
-            if !on_map(r, full) { continue }
-            let size = std.num.min(1.0, std.num.min(r.w, r.h) / 90.0)
-            let _ = v.paint_rect(halo_mark(r, alpha * c.seen * (0.25 + 0.75 * std.num.min(c.level, 1.0)) * (0.30 + 0.70 * size), false))
-        }
-        for c in cs {
-            if a.picked == Option.Some(c.node) { let _ = v.paint_rect(halo_mark(carry(c.at, from, to), alpha * 0.6, true)) }
-        }
+    for c in cs {
+        if c.group || c.level < 0.12 || c.at.w * c.at.h < 700.0 { continue }
+        let r = carry(c.at, from, to)
+        if !on_map(r, full) { continue }
+        let size = std.num.min(1.0, std.num.min(r.w, r.h) / 90.0)
+        let _ = v.paint_rect(halo_mark(r, alpha * c.seen * (0.25 + 0.75 * std.num.min(c.level, 1.0)) * (0.30 + 0.70 * size), false, a.liquid))
+    }
+    for c in cs {
+        if a.picked == Option.Some(c.node) { let _ = v.paint_rect(halo_mark(carry(c.at, from, to), alpha * 0.6, true, a.liquid)) }
     }
     for c in cs {
         if c.group && !c.head || !c.group && (c.at.w < 46.0 || c.at.h < 22.0) { continue }
@@ -463,7 +461,7 @@ priv fn kinds(a: App, d: Disk, mut v: ui.View<Msg>, w: f32) {
             v.stack(k.label(), ui.Box { w: .Fixed(w), h: .Fixed(29.0), style: s }) { mut v =>
                 v.on_click(.Category(k))
                 if a.flow.enabled {
-                    let _ = v.paint_rect(category_mark(a.bars[k.ix()], k, w, dim, a.time))
+                    let _ = v.paint_rect(category_mark(a.bars[k.ix()], k, w, dim, a.time, a.liquid))
                 } else {
                     let width: f32 = if sum.bytes == 0 { 0.0 } else { std.num.max(w * (sum.bytes.to_f64() / most).to_f32(), 3.0) }
                     let red = ui.Gradient { from: ink(0x5a0714, dim), to: ink(0xb81128, dim), vertical: false }

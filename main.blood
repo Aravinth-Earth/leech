@@ -2,7 +2,7 @@
 namespace leech
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.os.Libc, ui.WindowHost, Volume, std.tasks.Tasks = std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.os.Libc, ui.WindowHost, Volume, Skin, std.tasks.Tasks = std.tasks.PoolTasks } {
         let args = std.os.args()
         let home = std.sys.Env.var("HOME") ?? "/"
         let root = if args.is_empty() { "/" } else { args[0].clone() }
@@ -143,13 +143,13 @@ fn time_scan(root: str, now: u32) -> u8 needs { std.tasks.Tasks, std.os.Libc, st
 }
 
 /// Shows the window and keeps reading the disk until the user closes it.
-fn window(move app: App, jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) -> u8 needs { ui.WindowHost, std.tasks.Tasks, std.os.Libc } {
+fn window(move app: App, jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) -> u8 needs { ui.WindowHost, Skin, std.tasks.Tasks, std.os.Libc } {
     let (w, h) = (1440.0f32, 900.0f32)
     let sh = ui.Window.open(w, h, "Leech", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard { unified_toolbar: true, min_w_pt: 900.0, min_h_pt: 640.0 })
     if !sh.is_open() { return 2 }
     defer sh.close()
     let _ = sh.font(SERIF, SERIF_FILE, 2)
-    let _ = dress(sh)
+    app.liquid = dress(sh)
     app.flow.enabled = dress_flow(sh)
     let scene = ui.Scene.open<Msg>(2048, w, h)
     app.act(.Rescan)

@@ -2,7 +2,7 @@
 
 The Linux build needs the same toolchain as any `ui` app built with Blood:
 
-- Blood 0.0.20 (pinned in `package.blood`; the `blood` CLI installs it on first use)
+- Blood 0.0.21 (the compiler in use; the UI library is vendored under `vendor/ui`)
 - Clang 19 or newer (the `ui` package is C23)
 - a Vulkan driver
 - `wgpu-native` v29 headers and `libwgpu_native.so`
@@ -10,66 +10,58 @@ The Linux build needs the same toolchain as any `ui` app built with Blood:
 
 ## System paths (standard)
 
-On a machine where you may install packages, `pkg/ui/README.md`'s layout is all you need:
-headers in `/usr/include`, `wgpu-native` in `/usr/local/{include,lib}`, and `blood build`.
+On a machine where you may install packages, headers in `/usr/include` and `wgpu-native` in
+`/usr/local/{include,lib}` are enough:
 
 ```sh
-blood pkg fetch
 blood build leech.main --release -o leech
 LD_LIBRARY_PATH=/usr/local/lib ./leech "$HOME"
 ```
 
 ## Without root
 
-Blood confines an external FFI package (`ui`, fetched from Git) to its package folder,
-`/usr/include` and `/usr/local/include` / `/usr/local/lib`. It also compiles external C
-sources with `-fno-gnu-inline-asm`; the `ui` Linux host writes its `.deplibs` entries with
-inline assembly. Two workarounds make a rootless build work:
+Fill a private prefix from `.deb` files (`apt-get download …` then `dpkg-deb -x`), the LLVM
+release tarball, and `wgpu-linux-x86_64-release.zip`, then point `BLOOD_CC` at a clang wrapper
+that adds the include and library dirs. Because `ui` is a workspace member, Blood does not
+confine its headers to the package root, so the private prefix works without a mount
+namespace. One working layout:
 
-1. Put the headers and libraries in a private prefix (`~/.local/prefix/include`,
-   `~/.local/prefix/lib`) and use [bubblewrap](https://github.com/containers/bubblewrap) to
-   bind-mount it over `/usr/local` for each build. Every path then looks like
-   `/usr/local/include/...` to the compiler's confinement check.
-2. Point `BLOOD_CC` at a small clang wrapper that adds the include dirs and re-enables GNU
-   inline assembly (`-fgnu-inline-asm` before `--`).
-
-The prefix can be filled from Debian/Ubuntu `.deb` files extracted with `dpkg-deb -x` and
-from the `wgpu-linux-x86_64-release.zip` release archive, so nothing needs a package manager.
-
-`wgpu-cc` wrapper used for this build:
-
-```sh
-#!/usr/bin/env bash
-real="$HOME/.local/sysroot/usr/lib/llvm-21/bin/clang"
-args=(); sep=0
-for a in "$@"; do
-  if [[ "$a" == "--" && $sep -eq 0 ]]; then args+=("-fgnu-inline-asm" "--"); sep=1; else args+=("$a"); fi
-done
-[[ $sep -eq 0 ]] && args+=("-fgnu-inline-asm")
-exec "$real" -DUI_LINUX_HAS_WGPU=1 \
-  -I/usr/local/include/freetype2 -I/usr/local/include/harfbuzz -I/usr/local/include/dbus-1.0 \
-  "${args[@]}"
+```
+~/.local/sysroot/            # dpkg-deb -x of clang-21, libwayland-dev, libxkbcommon-dev,
+                             # libxcb1-dev, libxcb-randr0-dev, libxcb-render0-dev,
+                             # libfreetype-dev, libharfbuzz-dev, libfontconfig-dev, libdbus-1-dev
+~/.local/wgpu-native/        # include/webgpu, lib/libwgpu_native.so from wgpu-native v29
 ```
 
-Build and test:
+`wgpu-cc` wrapper (set `BLOOD_CC` to it):
 
 ```sh
-prefix="$HOME/.local/prefix"
-bwrap --bind / / --dev-bind /dev /dev --proc /proc \
-  --ro-bind "$prefix/include" /usr/local/include \
-  --ro-bind "$prefix/lib" /usr/local/lib \
-  --setenv BLOOD_CC "$HOME/.local/bin/wgpu-cc-prefix" \
-  --setenv PATH "$HOME/.blood/bin:/usr/bin:/bin" \
-  --chdir "$PWD" \
-  blood test
-
-# and the binary
-bwrap ... --chdir "$PWD" blood build leech.main --release -o leech
-LD_LIBRARY_PATH="$install_prefix/lib" ./leech "$HOME" --time
+#!/bin/sh
+sys="$HOME/.local/sysroot"; wg="$HOME/.local/wgpu-native"
+exec "$sys/usr/lib/llvm-21/bin/clang" -DUI_LINUX_HAS_WGPU=1 \
+  -I"$wg/include" -L"$wg/lib" -Wl,-rpath,"$wg/lib" \
+  -I"$sys/usr/include" -I"$sys/usr/include/x86_64-linux-gnu" \
+  -I"$sys/usr/include/freetype2" -I"$sys/usr/include/harfbuzz" \
+  -I"$sys/usr/include/dbus-1.0" -I"$sys/usr/lib/x86_64-linux-gnu/dbus-1.0/include" \
+  -L"$sys/usr/lib/x86_64-linux-gnu" "$@"
 ```
 
-`LD_LIBRARY_PATH` supplies `libwgpu_native.so` at runtime when it does not live in
-`/usr/local/lib`.
+Then:
+
+```sh
+BLOOD_CC="$HOME/.local/bin/wgpu-cc" blood test
+BLOOD_CC="$HOME/.local/bin/wgpu-cc" blood build leech.main --release -o leech
+LD_LIBRARY_PATH="$HOME/.local/wgpu-native/lib" ./leech "$HOME" --time
+```
+
+## Custom materials (the liquid map)
+
+The macOS host registers Metal shaders with `blood_mac_register_material` and draws
+`QuadInst.kind == 64 + slot`. The Linux wgpu backend in `vendor/ui/linux/wgpu_linux.c` now has
+the same slots (`blood_linux_register_material`, `ui_gpu_register_material`): it appends the
+given WGSL fragment entry point to the built-in quad prelude and draws it through `quad_vs`
+with premultiplied source-over blending. `liquid.blood` holds `vessel_fs`, `halo_fs` and
+`flow_fs` as WGSL; if registration fails the map falls back to flat tiles.
 
 ## What differs from the macOS build
 
@@ -77,8 +69,7 @@ LD_LIBRARY_PATH="$install_prefix/lib" ./leech "$HOME" --time
 | --- | --- | --- |
 | Folder listing | `getattrlistbulk(2)` | `getdents64` + one `statx(2)` per entry |
 | Free space | `struct statfs` (BSD layout) | `struct statfs` (Linux layout) |
-| Map | Metal liquid shaders | flat red tiles (no custom material in the `ui` wgpu backend) |
-| 3D cutaway | yes | off (`dress_flow` returns false) |
+| Map shaders | MSL via Metal | WGSL via the vendored UI library's material slots |
 | Trash | macOS Trash via `/usr/bin/trash` | freedesktop Trash: `gio trash`, then `trash-put` |
 | Reveal | Finder via `/usr/bin/open -R` | `org.freedesktop.FileManager1.ShowItems`, then `xdg-open` |
 | Mount points | skipped through `ATTR_DIR_MOUNTSTATUS` | skipped when `st_dev` differs from the folder |

@@ -1,0 +1,5 @@
+/// The vendored UI library packages the Linux build patches: `vendor/ui/linux/wgpu_linux.c`
+/// gains custom WGSL material slots, and `blood` takes no external fetched C packages.
+Workspace {
+    members: [".", "vendor/**"]
+}
