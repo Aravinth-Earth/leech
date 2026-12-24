@@ -735,3 +735,28 @@ test "machine volumes are numbered from one with a name each" {
         }
     }
 }
+
+test "release versions compare numerically" {
+    assert newer_version("0.2.0", "0.1.0")
+    assert newer_version("0.10.0", "0.9.9")
+    assert newer_version("1.0.0", "0.99.99")
+    assert !newer_version("0.1.0", "0.1.0")
+    assert !newer_version("0.0.9", "0.1.0")
+    assert plain_version("v1.2.3") == "1.2.3"
+    assert plain_version("1.2.3") == "1.2.3"
+}
+
+test "the release JSON yields tag and asset links" {
+    let body = "{\"url\":\"x\",\"tag_name\":\"v0.2.0\",\"assets\":[{\"name\":\"leech-0.2.0-linux-x64.tar.gz\",\"browser_download_url\":\"https://e/t.tgz\"},{\"name\":\"SHA256SUMS.txt\",\"browser_download_url\":\"https://e/S\"},{\"name\":\"leech_0.2.0_amd64.deb\",\"browser_download_url\":\"https://e/d.deb\"}]}"
+    assert json_field(body, "tag_name", 0) == Option.Some("v0.2.0")
+    assert asset_url(body, "SHA256SUMS.txt") == "https://e/S"
+    assert asset_url(body, "leech_0.2.0_amd64.deb") == "https://e/d.deb"
+    assert asset_url(body, "missing.tar.gz") == ""
+}
+
+test "SHA256SUMS lines match by file name" {
+    let h = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    let sums = "${h}  leech-0.1.0-linux-x64.tar.gz\n"
+    assert sums_hash(sums, "leech-0.1.0-linux-x64.tar.gz") == h
+    assert sums_hash(sums, "leech-0.2.0-linux-x64.tar.gz") == ""
+}

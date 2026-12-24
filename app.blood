@@ -17,14 +17,14 @@ priv const REFRESH: f32 = 0.16
 /// The size of the whole volume and what is free on it, in bytes. Zero when unknown.
 @derive(Copy) pub struct Space { total: u64 = 0, free: u64 = 0 }
 
-pub enum Job { Scan, Check { node: u32, path: str, online: bool }, Trash { node: u32, path: str }, Reveal { path: str }, Choose, Switch { path: str } }
-pub enum Done { Checked { node: u32, review: Review }, Trashed { node: u32, problem: str }, Chosen { path: str, space: Space, problem: str } }
+pub enum Job { Scan, Check { node: u32, path: str, online: bool }, Trash { node: u32, path: str }, Reveal { path: str }, Choose, Switch { path: str }, Update { dir: str } }
+pub enum Done { Checked { node: u32, review: Review }, Trashed { node: u32, problem: str }, Chosen { path: str, space: Space, problem: str }, Updated { text: str } }
 
 @derive(Eq) pub enum Msg {
     ToggleFolder(u32), ClearBulk, ReviewBulk, MoveBulk, FileLocation, ReviewList, ThreeD(bool), Replay, Pause, Detail, Large, Trace(u32), Release { x: f32, y: f32 },
     Trees(bool), CheckTree(bool), Search(str), Size(u64), StirCategory { kind: Kind, x: f32 }, Category(Kind), ResetFilters, Layout(bool), Sort, Page(bool), Locate,
     Hover { x: f32, y: f32 }, Leave, Press { x: f32, y: f32 }, Go(u32), Up, Age(u64), Pick(u32), Drain, Reveal, Rescan,
-    OpenFolder, Home, Computer }
+    OpenFolder, Home, Computer, Update }
 
 /// Indexed by Kind so that a row keeps its liquid when the size order changes.
 @derive(Copy) struct Bar {
@@ -188,6 +188,7 @@ pub fn App.take(mut a: App, move done: Done) {
             if path == "" { a.busy = false; return }
             a.begin_scan(path, space)
         }
+        .Updated { text } => { a.busy = false; a.note = move text }
     }
 }
 
@@ -523,6 +524,13 @@ pub fn App.act(mut a: App, msg: Msg) {
         .OpenFolder => { if !a.busy { a.busy = true; a.jobs.push(.Choose) } }
         .Home => { if !a.busy && a.home != "" { a.busy = true; a.jobs.push(.Switch { path: a.home.clone() }) } }
         .Computer => { if !a.busy { a.busy = true; a.jobs.push(.Switch { path: "/" }) } }
+        .Update => {
+            if !a.busy && a.home != "" {
+                a.busy = true
+                a.note = "Checking for updates…"
+                a.jobs.push(.Update { dir: "${a.home}/.cache/leech/update" })
+            }
+        }
     }
 }
 

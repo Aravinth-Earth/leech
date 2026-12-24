@@ -120,8 +120,9 @@ priv fn crumbs(a: App, mut v: ui.View<Msg>, w: f32) {
             bg: .Some(ink(SOLID, 1.0)), border_w: 1.0, border: .Some(ink(if a.filters.query == "" { 0x392c2e } else { 0x98515a }, 1.0))
             radius: 8.0, pad: ui.Insets.xy(11.0, 6.0), caret_ink: .Some(ink(0xff988a, 1.0))
         })
-        // Open, Home and This Computer sit right of the spacer; the search field gives them room.
-        let quick = if w >= 780.0 { 260.0 } else { 0.0 }
+        // Open, Home, This Computer and Update sit right of the spacer; the search field gives them room.
+        let wide = w >= 900.0
+        let quick = if wide { 326.0 } else if w >= 780.0 { 260.0 } else { 0.0 }
         v.field("query", if a.filters.trees { "Search worktree paths" } else if w < 600.0 { "Search paths or types" } else { "Search cleanup paths or categories" }, a.filters.query, ui.FieldSpec { w: .Fixed(std.num.min(w - 287.0 - quick, 372.0)), h: .Fixed(32.0), style: search }) { move text => .Search(move text) }
         if a.filters.active() || a.matches_only {
             v.button_box("reset", "Reset", .Fixed(58.0), .Fixed(30.0), control(mut v, false), .ResetFilters)
@@ -131,6 +132,7 @@ priv fn crumbs(a: App, mut v: ui.View<Msg>, w: f32) {
             if !a.busy { v.button_box("folder", "Open…", .Fixed(62.0), .Fixed(26.0), control(mut v, false), .OpenFolder) }
             if !a.busy && a.home != "" { v.button_box("home", "Home", .Fixed(58.0), .Fixed(26.0), control(mut v, false), .Home) }
             if !a.busy { v.button_box("computer", "This Computer", .Fixed(116.0), .Fixed(26.0), control(mut v, false), .Computer) }
+            if wide && !a.busy && a.home != "" { v.button_box("update", "Update", .Fixed(62.0), .Fixed(26.0), control(mut v, false), .Update) }
         }
         v.row("layout", ui.Box { w: .Fixed(190.0), style: v.style(ui.Style { bg: .Some(ink(SOLID, 1.0)), radius: 8.0, pad: ui.Insets.all(3.0) }) }) { mut v =>
             for mode in [false, true] {

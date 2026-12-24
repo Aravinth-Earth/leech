@@ -6,6 +6,24 @@ Leech draws the disk as it scans. Larger tiles use more space. Red shows folders
 
 ![Leech showing the path from a sample workspace to node_modules](docs/leech.png)
 
+## Install (Linux)
+
+Grab the latest release: https://github.com/Aravinth-Earth/leech/releases
+
+- **.deb** (system install): `sudo apt install ./leech_<ver>_amd64.deb`, then run `leech`
+- **tarball** (no root): unpack `leech-<ver>-linux-x64.tar.gz`, run `./install-local.sh`; it
+  installs to `~/.local/bin/leech` with the desktop entry
+
+To update: `leech --update`, or the **Update** button in the window. It asks GitHub for the latest
+release, verifies `SHA256SUMS.txt`, and replaces the binary (and `libwgpu_native.so`) in a user
+install; a read-only `.deb` install prints the download link instead. `leech --version` prints the
+current version.
+
+To cut a release: bump `VERSION` in `update.blood`, tag `v<version>` and push the tag —
+`.github/workflows/release.yml` builds the tarball, the `.deb` and `SHA256SUMS.txt` and attaches
+them to the GitHub Release. `packaging/build-release.sh <version>` does the same build locally
+into `dist/`.
+
 ## Build and run
 
 ### macOS
