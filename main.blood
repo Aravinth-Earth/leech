@@ -9,18 +9,22 @@ pub fn main() -> u8 {
             let flag = args[0]
             if flag == "--version" || flag == "-V" { return say("leech ${VERSION}") }
             if flag == "--help" || flag == "-h" {
-                return say("usage: leech [FOLDER] [--time] [--render FROM TO ...]\n       leech --version | --update\n\nScans FOLDER (default /) and opens the map. --update checks GitHub releases and installs the Linux tarball.")
+                return say("usage: leech [FOLDER] [--time] [--render FROM TO ...]\n       leech --version | --update\n\nScans FOLDER and opens the map; with no folder it opens the welcome screen to pick one. --update checks GitHub releases and installs the Linux tarball.")
             }
             if flag == "--update" { return say(update_now("${home}/.cache/leech/update")) }
         }
-        let root = if args.is_empty() { "/" } else { args[0].clone() }
-        if !root.starts_with("/") { root = std.path.normalize(std.path.join(std.sys.Env.var("PWD") ?? "/", root)) }
-        if !(std.sys.Fs.exists(root) ?? false) { std.sys.Stdio.eprintln("leech: $root does not exist"); return 1 }
+        // With no folder on the command line the window opens on the welcome screen; nothing is
+        // read until the user picks a folder, Home or This Computer.
+        let blank = args.is_empty()
+        let root = if blank { "" } else { args[0].clone() }
+        if !blank && !root.starts_with("/") { root = std.path.normalize(std.path.join(std.sys.Env.var("PWD") ?? "/", root)) }
+        if !blank && !(std.sys.Fs.exists(root) ?? false) { std.sys.Stdio.eprintln("leech: $root does not exist"); return 1 }
         let now = seconds_now()
         let vols = if root == "/" { maybe_volumes() } else { Vec.new<Mount>() }
-        let space = if root == "/" && vols.len() > 0 { machine_space(vols) } else { space_of(root) }
-        let disk = if root == "/" && vols.len() > 0 { Disk.machine(now, copy_vols(vols)) } else { Disk.new(real_root(root), now) }
-        let app = App { place: short_place(root, home), home: home.clone(), whole: root == "/", vols, disk, space }
+        let space = if blank { Space {} } else if root == "/" && vols.len() > 0 { machine_space(vols) } else { space_of(root) }
+        let disk = if blank { Disk.new("", now) } else if root == "/" && vols.len() > 0 { Disk.machine(now, copy_vols(vols)) } else { Disk.new(real_root(root), now) }
+        let place = if blank { "" } else { short_place(root, home) }
+        let app = App { place, home: home.clone(), whole: root == "/", blank, vols, disk, space }
         if args.len() > 1 && args[1] == "--render" { return leech.shots.run(move app, args.view_of()[2..args.len()]) }
         if args.len() > 1 && args[1] == "--time" { return time_scan(app.disk.root, now) }
         let jobs: std.sync.Channel<Job> = std.sync.Channel.unbounded()
@@ -225,7 +229,7 @@ fn window(move app: App, jobs: std.sync.Channel<Job>, results: std.sync.Channel<
     app.liquid = dress(sh)
     app.flow.enabled = dress_flow(sh)
     let scene = ui.Scene.open<Msg>(2048, w, h)
-    app.act(.Rescan)
+    if !app.blank { app.act(.Rescan) }
     app.csd = !sh.server_decor()
     let more = true
     while more { more = session(mut app, mut sh, mut scene, jobs, results) }

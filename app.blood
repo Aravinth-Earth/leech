@@ -48,6 +48,8 @@ pub struct App {
     liquid: bool = false
     /// The host draws no window frame (GNOME Wayland): the window draws its own controls.
     csd: bool = false
+    /// Nothing is scanned yet: the window shows the welcome screen.
+    blank: bool = false
     /// A newer release the startup check found, or empty.
     update_to: str = ""
     /// One-shot window operations for the window loop.
@@ -208,6 +210,7 @@ pub fn App.take(mut a: App, move done: Done) {
 
 /// Switches the scan to `root`: the tree, totals, filters, map, list and selection all start over.
 fn App.begin_scan(mut a: App, root: str, space: Space) {
+    a.blank = false
     a.place = short_place(root, a.home)
     a.whole = root == "/"
     a.space = space

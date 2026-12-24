@@ -2,6 +2,8 @@
 
 A native disk explorer built with [Blood](https://github.com/anomalyco/blood). Find large files, review worktrees and clear build caches. This fork adds a Linux build: native Wayland/X11 window, the same liquid map and 3D cutaway, freedesktop Trash, file-manager reveal.
 
+Started with no folder, the window opens on a welcome screen — nothing is read until you pick **This Computer**, **Home** or **Open…**. `leech FOLDER` skips it and scans straight away.
+
 Leech draws the disk as it scans. Larger tiles use more space. Red shows folders worth a closer look, such as build output, package caches and local model downloads. Switch to **3D** to follow a large file through its parent folders. Each layer has its own size scale.
 
 ![Leech showing the path from a sample workspace to node_modules](docs/leech.png)
@@ -14,11 +16,7 @@ Grab the latest release: https://github.com/Aravinth-Earth/leech/releases
 - **tarball** (no root): unpack `leech-<ver>-linux-x64.tar.gz`, run `./install-local.sh`; it
   installs to `~/.local/bin/leech` with the desktop entry
 
-To update: at startup Leech checks GitHub for a newer release in the background; when one exists
-the **Update** button shows its version and is highlighted (for example `Update 0.1.8`). Clicking
-it, or running `leech --update` from a terminal, downloads the release, verifies `SHA256SUMS.txt`,
-and replaces the binary (and `libwgpu_native.so`) in a user install; a read-only `.deb` install
-prints the download link instead. `leech --version` prints the current version.
+To update: at startup Leech checks GitHub for a newer release in the background. The footer holds the update place — a quiet **Check updates** button, which becomes a highlighted **Update 0.1.8** when a newer release exists. Clicking it (or `leech --update`) downloads the release, verifies `SHA256SUMS.txt` and replaces the binary (and `libwgpu_native.so`) in a user install; a read-only `.deb` install prints the download link instead. `leech --version` prints the current version.
 
 To cut a release: bump `VERSION` in `update.blood`, tag `v<version>` and push the tag —
 `.github/workflows/release.yml` builds the tarball, the `.deb` and `SHA256SUMS.txt` and attaches
@@ -61,7 +59,7 @@ blood build leech.main --release -o leech
 
 The UI library is vendored under `vendor/ui`; this fork adds custom WGSL material slots to its Linux wgpu backend, which the map's liquid shaders use (`vendor/README.md`).
 
-On Wayland compositors that leave decorations to the client (GNOME), Leech draws its own window controls at the right of the header — minimize, maximize, close, as dark circles with light glyphs — and dragging the header moves the window. On X11, KDE, sway and other compositors with server-side decorations, the compositor's title bar is used instead.
+On Wayland compositors that leave decorations to the client (GNOME), Leech draws its own window controls at the window's top-right corner — minimize, maximize, close, as dark circles with light glyphs — and dragging the header moves the window. On X11, KDE, sway and other compositors with server-side decorations, the compositor's title bar is used instead.
 
 ## Find and review folders
 
