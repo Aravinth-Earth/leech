@@ -19,6 +19,20 @@ blood build leech.main --release -o leech
 
 Pass a folder to limit the scan. Use `./leech /` for **This Mac**. macOS can restrict access to some folders. Leech reports skipped folders. Press **⌘R** to rescan.
 
+## Build a local macOS app
+
+With the prerequisites above, run these commands from the repository root.
+
+```sh
+./scripts/package-macos.sh
+mkdir -p "$HOME/Applications"
+mv -i dist/Leech.app "$HOME/Applications/"
+```
+
+For upgrades, quit Leech and replace the previous app in Finder. Press **⌘Space** and type **Leech** to open it. Launching without a folder starts the This Mac scan. To scope a scan, use `open -n "$HOME/Applications/Leech.app" --args "$HOME/Documents"`.
+
+Pass an existing arm64 release executable to the script to skip compilation, for example `./scripts/package-macos.sh ./leech`. The app is ad hoc signed for local use. Public distribution requires separate signing and notarization for normal Gatekeeper acceptance.
+
 ## Find and review folders
 
 - Search by path or category. Combine categories with size and age filters. **Matches only** resizes the map to show the results.
