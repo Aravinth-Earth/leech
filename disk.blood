@@ -54,11 +54,26 @@ pub struct Disk {
     files: u64 = 0
     denied: u64 = 0
     now: u32
+    /// The mounted volumes of a machine disk; empty for a folder scan.
+    vols: Vec<Mount> = []
 }
 
 pub fn Disk.new(root: str, now: u32) -> Disk {
     let d = Disk { root: root.clone(), nodes: [Node { dir: true }], names: std.bytes.Bytes.new(), now }
     d.nodes[0].role = if root.contains("/.") || root.contains("/Library") { SYSTEM } else { PROJECT }
+    d
+}
+
+/// A machine disk: node 0 is `This Computer` and each mounted filesystem is a top-level folder
+/// standing for its real mount point; everything they hold sums into the root.
+pub fn Disk.machine(now: u32, vols: Vec<Mount>) -> Disk {
+    let d = Disk.new("/", now)
+    d.vols = copy_vols(vols)
+    if vols.is_empty() { return d }
+    let b = Batch.new()
+    for v in vols { b.add_kid(v.id, std.bytes.of_str(v.name).view_of(), true, 0, 0) }
+    b.listed.push(Listed { id: 0, loose: 0, files: 0, newest: 0, marks: 0, kids_at: 0, kids_end: b.kids.len().to_u32(), links_at: 0 })
+    d.merge(move b)
     d
 }
 
@@ -306,7 +321,22 @@ priv fn last_part(path: str) -> str {
     if parts.is_empty() { "" } else { parts[parts.len() - 1].clone() }
 }
 
-pub fn Disk.path(d: Disk, node: u32) -> str { "${d.root}${d.below(node)}" }
+pub fn Disk.path(d: Disk, node: u32) -> str {
+    if d.vols.is_empty() { return "${d.root}${d.below(node)}" }
+    if node == 0 { return "/" }
+    let out = ""
+    let at = node
+    while at != 0 {
+        let p = d.parent(at)
+        if p == 0 {
+            for v in d.vols { if v.id == at { return "${v.path}$out" } }
+            return "${d.root}${d.below(node)}"
+        }
+        out = "/${d.name(at)}$out"
+        at = p
+    }
+    out
+}
 
 /// The path of `node` below the root, with its leading slash.
 pub fn Disk.below(d: Disk, node: u32) -> str {

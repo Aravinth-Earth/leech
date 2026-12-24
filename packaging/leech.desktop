@@ -1,0 +1,19 @@
+[Desktop Entry]
+Type=Application
+Name=Leech
+Comment=Find large files, review worktrees and clear build caches
+Exec=@EXEC@ %f
+Icon=leech
+Terminal=false
+Categories=Utility;FileTools;
+MimeType=inode/directory;
+StartupNotify=true
+Actions=Home;Computer;
+
+[Desktop Action Home]
+Name=Scan Home
+Exec=@EXEC@ @HOME@
+
+[Desktop Action Computer]
+Name=Scan This Computer
+Exec=@EXEC@ /

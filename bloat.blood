@@ -86,6 +86,8 @@ pub fn classify(name: str, parent: str, grand: str, own: u16, beside: u16, proje
         if name == ".terraform" { return .Some(.Terraform) }
     }
     if name == ".Trash" && grand == "Users" { return .Some(.Trash) }
+    // The freedesktop.org trash: ~/.local/share/Trash and the per-volume .Trash-<uid> folders.
+    if name == "Trash" && parent == "share" && grand == ".local" || name.starts_with(".Trash-") { return .Some(.Trash) }
     if name == "mod" && parent == "pkg" && grand == "go" { return .Some(.Go) }
     if (name == "registry" || name == "git") && parent == ".cargo" { return .Some(.Packages) }
     if name == "caches" && parent == ".gradle" || name == "repository" && parent == ".m2" { return .Some(.Java) }

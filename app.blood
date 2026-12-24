@@ -14,16 +14,17 @@ priv const EBB: f32 = 0.95
 /// While the disk is read, the map is laid out again this often, in seconds.
 priv const REFRESH: f32 = 0.16
 
-pub enum Job { Scan, Check { node: u32, path: str, online: bool }, Trash { node: u32, path: str }, Reveal { path: str } }
-pub enum Done { Checked { node: u32, review: Review }, Trashed { node: u32, problem: str } }
+/// The size of the whole volume and what is free on it, in bytes. Zero when unknown.
+@derive(Copy) pub struct Space { total: u64 = 0, free: u64 = 0 }
+
+pub enum Job { Scan, Check { node: u32, path: str, online: bool }, Trash { node: u32, path: str }, Reveal { path: str }, Choose, Switch { path: str } }
+pub enum Done { Checked { node: u32, review: Review }, Trashed { node: u32, problem: str }, Chosen { path: str, space: Space, problem: str } }
 
 @derive(Eq) pub enum Msg {
     ToggleFolder(u32), ClearBulk, ReviewBulk, MoveBulk, FileLocation, ReviewList, ThreeD(bool), Replay, Pause, Detail, Large, Trace(u32), Release { x: f32, y: f32 },
     Trees(bool), CheckTree(bool), Search(str), Size(u64), StirCategory { kind: Kind, x: f32 }, Category(Kind), ResetFilters, Layout(bool), Sort, Page(bool), Locate,
-    Hover { x: f32, y: f32 }, Leave, Press { x: f32, y: f32 }, Go(u32), Up, Age(u64), Pick(u32), Drain, Reveal, Rescan }
-
-/// The size of the whole volume and what is free on it, in bytes. Zero when unknown.
-@derive(Copy) pub struct Space { total: u64 = 0, free: u64 = 0 }
+    Hover { x: f32, y: f32 }, Leave, Press { x: f32, y: f32 }, Go(u32), Up, Age(u64), Pick(u32), Drain, Reveal, Rescan,
+    OpenFolder, Home, Computer }
 
 /// Indexed by Kind so that a row keeps its liquid when the size order changes.
 @derive(Copy) struct Bar {
@@ -35,10 +36,16 @@ pub enum Done { Checked { node: u32, review: Review }, Trashed { node: u32, prob
 pub struct App {
     /// How to name the folder that is read, and whether it is the whole disk.
     place: str
+    /// The user's home folder, for the Home button and the `~` short name.
+    home: str = ""
     whole: bool = false
+    /// The mounted filesystems a whole-machine scan reads; empty for a folder scan.
+    vols: Vec<Mount> = []
     disk: Disk
     review: bool = false
     flow: Flow = Flow {}
+    /// The map shaders compiled; false falls back to flat tiles.
+    liquid: bool = false
     bars: [Bar; 15] = [Bar {}; 15]
     /// The disk is still being read.
     reading: bool = false
@@ -176,7 +183,42 @@ pub fn App.take(mut a: App, move done: Done) {
             a.note = "${size_text(bytes)} is in the Trash. Empty it to free the space."
             a.after_trash(bytes)
         }
+        .Chosen { path, space, problem } => {
+            if problem != "" { a.busy = false; a.note = move problem; return }
+            if path == "" { a.busy = false; return }
+            a.begin_scan(path, space)
+        }
     }
+}
+
+/// Switches the scan to `root`: the tree, totals, filters, map, list and selection all start over.
+fn App.begin_scan(mut a: App, root: str, space: Space) {
+    a.place = short_place(root, a.home)
+    a.whole = root == "/"
+    a.space = space
+    a.busy = true
+    a.reading = true
+    a.flow = Flow { enabled: a.flow.enabled, detail: a.flow.detail, turn: a.flow.turn }
+    a.bars = [Bar {}; 15]
+    let now = a.disk.now
+    if root == "/" && a.vols.len() > 0 { a.disk = Disk.machine(now, copy_vols(a.vols)) } else { a.disk = Disk.new(root, now) }
+    a.focus = 0
+    a.armed = false
+    a.note = ""
+    a.ebb = 0.0
+    a.hover = .None
+    a.mouse = .None
+    a.reviews = std.Map.new()
+    a.results.clear()
+    a.page = 0
+    a.matches_only = false
+    a.zoom = 1.0
+    a.picked = .None
+    a.filters = Filters {}
+    a.took = 0.0
+    a.cells.clear()
+    a.past.clear()
+    a.jobs.push(.Scan)
 }
 
 fn App.after_trash(mut a: App, bytes: u64) {
@@ -472,30 +514,15 @@ pub fn App.act(mut a: App, msg: Msg) {
             a.jobs.push(.Reveal { path: a.disk.path(node) })
         }
         .Rescan => {
-            if a.busy { return }
-            a.busy = true
-            a.reading = true
-            a.flow = Flow { enabled: a.flow.enabled, open: a.flow.open, detail: a.flow.detail, turn: a.flow.turn }
-            a.bars = [Bar {}; 15]
-            a.disk = Disk.new(a.disk.root, a.disk.now)
-            a.focus = 0
-            a.armed = false
-            a.note = ""
-            a.ebb = 0.0
-            a.hover = .None
-            a.mouse = .None
-            a.reviews = std.Map.new()
-            a.results.clear()
-            a.page = 0
-            a.matches_only = false
-            a.zoom = 1.0
-            a.picked = .None
-            a.filters = Filters {}
-            a.took = 0.0
-            a.cells.clear()
-            a.past.clear()
-            a.jobs.push(.Scan)
+            if !a.busy {
+                let root = a.disk.root.clone(); let space = a.space; let open = a.flow.open
+                a.begin_scan(root, space)
+                a.flow.open = open
+            }
         }
+        .OpenFolder => { if !a.busy { a.busy = true; a.jobs.push(.Choose) } }
+        .Home => { if !a.busy && a.home != "" { a.busy = true; a.jobs.push(.Switch { path: a.home.clone() }) } }
+        .Computer => { if !a.busy { a.busy = true; a.jobs.push(.Switch { path: "/" }) } }
     }
 }
 

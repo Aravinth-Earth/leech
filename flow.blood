@@ -1,4 +1,5 @@
-/// A cutaway of up to three maps. Keep the 2D rectangles in disk order so
+/// A cutaway of the maps along one path, one plane per folder. Keep the 2D rectangles in disk
+/// order so
 /// selection, projection and the return to the flat map share one layout.
 namespace leech
 
@@ -27,6 +28,10 @@ pub struct Flow {
     files: Vec<u32> = []
     layers: Vec<Layer> = []
 }
+
+/// The most planes the cutaway stacks, a guard against pathological nesting; plane heights shrink
+/// with the count so every level of an ordinary path is drawn.
+pub const MAX_LAYERS: u64 = 24
 
 /// Only files with individual nodes can be traced. Skip entire subtrees
 /// once they cannot beat the fifth largest file. Never visit a trashed tree.
@@ -60,7 +65,9 @@ fn App.restack(mut a: App) {
     a.flow.layers.clear()
     if !a.flow.open && a.flow.spread == 0.0 { return }
     let node = a.focus
-    for _ in 0..3u64 {
+    // One plane per folder on the path, all the way down, until the branch ends.
+    loop {
+        if a.flow.layers.len() >= MAX_LAYERS { break }
         let tiles: Vec<Cell> = []
         fill(a.disk, node, a.map_rect(), 0, NONE, a.matches_only, true, mut tiles)
         if tiles.is_empty() { break }

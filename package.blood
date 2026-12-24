@@ -1,11 +1,14 @@
 Package {
     name: "leech"
     entry: "leech.main"
-    ffi: Ffi { symbols: ["blood_mac_register_material", "getattrlistbulk", "statfs"] }
-    toolchain: "0.0.20"
+    ffi: Ffi {
+        symbols: ["statfs", "leech_register_material"]
+        linux: Link { c_sources: ["leech_material.c"] }
+        macos: Link { c_sources: ["leech_material.c"] }
+    }
     deps: [
-        // Custom shaders are newer than the last release of the UI library.
-        Dep { name: "ui", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "cad111e0f15dcb617db9cff557d4cb79766847c2", path: "pkg/ui" }, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
-        Dep { name: "ui.tokens", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "cad111e0f15dcb617db9cff557d4cb79766847c2", path: "pkg/ui/tokens" } }
+        // Vendored from anomalyco/blood pkg/ui at cad111e0f15dcb617db9cff557d4cb79766847c2.
+        Dep { name: "ui", source: .Path { path: "vendor/ui" }, allow_ffi: true }
+        Dep { name: "ui.tokens", source: .Path { path: "vendor/ui/tokens" } }
     ]
 }

@@ -11,15 +11,16 @@ priv struct Late { at: u64, batch: leech.Batch }
 
 /// `args` is FROM and TO in seconds, how much faster than real time the scan plays, and how many
 /// frames to move on for each one that is written.
-pub fn run(move app: leech.App, args: [str]) -> u8 needs { ui.WindowHost, leech.Skin, std.sys.Stdio, std.os.Libc, leech.Folder, std.tasks.Tasks } {
+pub fn run(move app: leech.App, args: [str]) -> u8 needs { ui.WindowHost, leech.Skin, std.sys.Stdio, std.os.Libc, std.tasks.Tasks } {
     if args.len < 2 { std.sys.Stdio.eprintln("usage: leech ROOT --render FROM TO [SPEED [EVERY [flow|intro]]]"); return 2 }
     let scan = leech.Scan.new()
     defer (move scan).close()
     let root = app.disk.root.clone()
+    let vols = leech.copy_vols(app.vols)
     let tape: Vec<Late> = []
     let start = std.perf.now_ns()
     scope {
-        let reader = fork { scan.run(root) }
+        let reader = fork { if vols.is_empty() { scan.run(root) } else { scan.run_roots(vols) } }
         while scan.next() is .Some(b) { tape.push(Late { at: std.perf.now_ns() - start, batch: move b }) }
         reader.join_ok()
     }
@@ -98,7 +99,8 @@ fn render(move app: leech.App, move tape: Vec<Late>, from: f64, to: f64, speed: 
     if !sh.is_open() { return 3 }
     defer sh.close()
     let _ = sh.font(leech.SERIF, leech.SERIF_FILE, 2)
-    if !leech.dress(sh) { std.sys.Stdio.eprintln("leech: the shaders do not compile"); return 6 }
+    app.liquid = leech.dress(sh)
+    if !app.liquid { std.sys.Stdio.eprintln("leech: the shaders do not compile"); return 6 }
     app.flow.enabled = leech.dress_flow(sh)
     if !app.flow.enabled && mode != "" { std.sys.Stdio.eprintln("leech: cutaway shader failed"); return 6 }
     let scene = ui.Scene.open<leech.Msg>(2048, W, H)

@@ -100,7 +100,7 @@ priv fn put(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     std.sys.Fs.write(path, Vec.filled<u8>(FILE, 7))?
 }
 
-priv fn read_disk(root: str) -> Disk needs { std.tasks.Tasks, std.os.Libc, Folder, std.sys.Clock } {
+priv fn read_disk(root: str) -> Disk needs { std.tasks.Tasks, std.os.Libc, std.sys.Clock } {
     let d = Disk.new(root, seconds_now())
     d.nodes[0].role = PROJECT // The test folder is in a hidden folder, which normally holds no projects.
     let scan = Scan.new()
@@ -114,8 +114,8 @@ priv fn read_disk(root: str) -> Disk needs { std.tasks.Tasks, std.os.Libc, Folde
     d
 }
 
-test "a real folder: totals, nesting, orphans, links, clones and removal" {
-    provide { std.sys.Host, std.os.Libc, Folder, std.tasks.Tasks = std.tasks.PoolTasks } {
+test "a real folder: totals, nesting, orphans, links and removal" {
+    provide { std.sys.Host, std.os.Libc, std.tasks.Tasks = std.tasks.PoolTasks } {
         let dir = std.r#test.TempDir.with_prefix("leech")?
         defer std.r#test.TempDir.close_quiet(move dir)
         let root = dir.path()
@@ -123,9 +123,8 @@ test "a real folder: totals, nesting, orphans, links, clones and removal" {
         for path in ["app/package.json", "app/node_modules/a/package.json", "gone/node_modules/c/package.json"] { std.sys.Fs.write("$root/$path", [123, 125])? }
         std.sys.Fs.make_dir_all("$root/gone/node_modules/c/node_modules/d")?
         assert run_tool("/bin/ln", ["$root/photos/target/one.jpg", "$root/photos/linked.jpg"]) == ""
-        assert run_tool("/bin/cp", ["-c", "$root/photos/target/one.jpg", "$root/photos/cloned.jpg"]) == ""
         let d = read_disk(root)
-        assert d.files == 10 && d.denied == 0
+        assert d.files == 9 && d.denied == 0
         let all = d.bytes(0)
         assert all >= 5 * FILE && all < 6 * FILE
         assert d.items.len() == 1
@@ -145,7 +144,7 @@ test "a real folder: totals, nesting, orphans, links, clones and removal" {
 }
 
 test "the age filter keeps what nobody used for a while" {
-    provide { std.sys.Host, std.os.Libc, Folder, std.tasks.Tasks = std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.os.Libc, std.tasks.Tasks = std.tasks.PoolTasks } {
         let dir = std.r#test.TempDir.with_prefix("leech")?
         defer std.r#test.TempDir.close_quiet(move dir)
         let root = dir.path()
@@ -304,7 +303,7 @@ test "size age path category paging and navigation use the same matches" {
 }
 
 test "worktrees and their caches are separate scopes, Git checks are read only" {
-    provide { std.sys.Host, std.os.Libc, Folder, std.tasks.Tasks = std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.os.Libc, std.tasks.Tasks = std.tasks.PoolTasks } {
         let dir = std.r#test.TempDir.with_prefix("leechgit")?
         defer std.r#test.TempDir.close_quiet(move dir)
         let root = dir.path()
@@ -628,4 +627,111 @@ test "compact checkboxes, review and confirmation queue each folder once and rep
     a.take(.Trashed { node: 5, problem: "unavailable" })
     assert !a.busy && a.note.contains("1 failed") && a.bulk.nodes.is_empty()
     assert a.drained == 25_000_000 && a.disk.bytes(5) == 20_000_000 && a.results.len() == 4
+}
+
+test "a chosen folder starts a new scan from its root" {
+    let a = App { disk: Disk.new("/x", 0), place: "~", home: "/home/me" }
+    a.disk.merge(one(0, 1, 0))
+    a.picked = .Some(1)
+    a.begin_scan("/home/me/work", Space { total: 100, free: 40 })
+    assert a.disk.root == "/home/me/work" && a.place == "~/work" && !a.whole
+    assert a.space.free == 40 && a.focus == 0 && a.picked.is_none() && a.reading && a.busy
+    assert a.jobs.len() == 1 && a.jobs[0] is .Scan
+    let space = a.space
+    a.begin_scan("/", space)
+    assert a.whole && a.place == "/" && a.disk.root == "/"
+}
+
+test "a cancelled folder pick leaves the current scan alone" {
+    let a = with_item(.Node)
+    a.busy = true
+    a.take(.Chosen { path: "", space: Space {}, problem: "" })
+    assert !a.busy && a.place == "/x" && a.disk.bytes(0) > 0
+    a.busy = true
+    a.take(.Chosen { path: "", space: Space {}, problem: "No folder dialog found." })
+    assert !a.busy && a.note == "No folder dialog found."
+}
+
+test "Open, Home and Computer queue the right job" {
+    let a = App { disk: Disk.new("/x", 0), place: "~", home: "/home/me" }
+    a.act(.OpenFolder)
+    assert a.busy && a.jobs.len() == 1 && a.jobs[0] is .Choose
+    a.busy = false
+    a.jobs.clear()
+    a.act(.Home)
+    assert a.jobs.len() == 1 && a.jobs[0] is .Switch { path: "/home/me" }
+    a.busy = false
+    a.jobs.clear()
+    a.act(.Computer)
+    assert a.jobs.len() == 1 && a.jobs[0] is .Switch { path: "/" }
+    let no_home = App { disk: Disk.new("/x", 0), place: "/" }
+    no_home.act(.Home)
+    assert no_home.jobs.is_empty()
+}
+
+test "a queued scan keeps the new disk waiting for its own scanner" {
+    let a = with_item(.Node)
+    a.begin_scan("/", Space {})
+    assert a.reading && restart_queued(a.jobs)
+    a.jobs.clear()
+    assert !restart_queued(a.jobs)
+}
+
+test "the cutaway stacks every folder on the path, not three" {
+    let a = App { disk: Disk.new("/x", 0), place: "/x" }
+    for i in 0..5u32 { a.disk.merge(one(i, i + 1, 1_000_000)) }
+    let b = Batch.new()
+    b.add_kid(6, std.bytes.of_str("big.deb").view_of(), false, 9_000_000, 0)
+    b.listed.push(Listed { id: 5, loose: 0, files: 1, newest: 0, marks: 0, kids_at: 0, kids_end: 1, links_at: 0 })
+    a.disk.merge(move b)
+    a.resize(900.0, 640.0)
+    a.grew(false)
+    a.flow.enabled = true
+    a.act(.ThreeD(true))
+    for _ in 0..60u64 { let _ = a.advance(0.02) }
+    assert a.flow.layers.len() == 6
+    for i in 0..6u64 { assert a.flow.layers[i].root == i.to_u32() }
+    let m0 = a.plane(0)
+    let m5 = a.plane(5)
+    assert m0.at.h > 0.0 && m5.at.h > 0.0 && m0.at.y > m5.at.y
+}
+
+test "a machine disk holds every mounted volume under one root" {
+    provide { std.sys.Host, std.os.Libc, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let dir = std.r#test.TempDir.with_prefix("leech-vols")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = dir.path()
+        put("$root/system/home/me/app/node_modules/a/index.js")?
+        put("$root/data/photos/big.jpg")?
+        std.sys.Fs.write("$root/system/home/me/app/package.json", [123, 125])?
+        let vols: Vec<Mount> = [
+            Mount { id: 1, path: "$root/system", name: "System disk" },
+            Mount { id: 2, path: "$root/data", name: "DATA" },
+        ]
+        let d = Disk.machine(seconds_now(), copy_vols(vols))
+        let scan = Scan.new()
+        defer (move scan).close()
+        scope {
+            let reader = fork { scan.run_roots(copy_vols(vols)) }
+            while scan.next() is .Some(b) { d.merge(move b) }
+            reader.join_ok()
+        }
+        d.finish()
+        assert d.name(1) == "System disk" && d.name(2) == "DATA"
+        assert d.path(1) == "$root/system" && d.path(2) == "$root/data"
+        assert d.bytes(1) >= FILE && d.bytes(2) >= FILE && d.bytes(0) == d.bytes(1) + d.bytes(2)
+        assert d.items.len() == 1 && d.items[0].kind == Kind.Node
+        assert d.path(d.items[0].node) == "$root/system/home/me/app/node_modules"
+    }
+}
+
+test "machine volumes are numbered from one with a name each" {
+    provide { std.sys.Host } {
+        let vols = machine_volumes()
+        for i in 0..vols.len() {
+            assert vols[i].id == i.to_u32() + 1
+            assert vols[i].path.starts_with("/")
+            assert vols[i].name != ""
+        }
+    }
 }
