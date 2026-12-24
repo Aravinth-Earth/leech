@@ -22,7 +22,7 @@ Pass a folder to limit the scan. Use `./leech /` for **This Mac**. macOS can res
 ## Find and review folders
 
 - Search by path or category. Combine categories with size and age filters. **Matches only** resizes the map to show the results.
-- Click a folder to inspect it. Use **Reveal** to check it in Finder.
+- Click a folder to inspect it. Use **Open** (⌘O) to browse its contents in Finder, **Reveal** to select it in its parent folder, or **Copy Path** (⌥⌘C) to copy its full path. With no item selected, the shortcuts use the current map folder.
 - In **Cleanup**, check multiple folders across pages. In 3D, open **Review folders** first. Select **Review** to see the paths and combined size. Use **Back** to edit the selection.
 - Click **This Mac** to clear the file trace and return to the root. Drag the 3D map to turn it.
 

@@ -179,6 +179,23 @@ priv fn with_item(kind: Kind) -> App {
     App { place: "/x", disk: move d, picked: .Some(1) }
 }
 
+test "Finder and copy use the full path and disarm Trash" {
+    let a = with_item(.Node)
+    a.place = "~"
+    a.act(.Drain)
+    a.act(.CopyPath)
+    assert !a.armed && a.copy_path == Option.Some("/x/f1")
+    a.act(.Drain)
+    a.act(.OpenFolder)
+    assert !a.armed && a.jobs.len() == 1 && a.jobs[0] is .OpenFolder { path: "/x/f1" }
+    a.disk.nodes[1].dir = false
+    a.act(.OpenFolder)
+    assert a.jobs.len() == 1
+    a.picked = .None
+    a.act(.CopyPath)
+    assert a.copy_path == Option.Some("/x")
+}
+
 test "one press on Drain only arms it" {
     let a = with_item(.Node)
     a.act(.Drain)
@@ -628,4 +645,18 @@ test "compact checkboxes, review and confirmation queue each folder once and rep
     a.take(.Trashed { node: 5, problem: "unavailable" })
     assert !a.busy && a.note.contains("1 failed") && a.bulk.nodes.is_empty()
     assert a.drained == 25_000_000 && a.disk.bytes(5) == 20_000_000 && a.results.len() == 4
+}
+
+test "folder shortcuts target the current map folder without an inspector" {
+    let a = with_item(.Node)
+    a.picked = .None
+    a.resize(900.0, 640.0)
+    a.grew(false)
+    let scene = ui.Scene.open<Msg>(2048, a.w, a.h)
+    let sh = ui.Window.headless(.Dark)
+    let _ = scene.step_with(a, mut sh, ui.OutlineText {}, draw)
+    scene.input_with(mut a, .Key { key: .Char { ch: 'c' }, mods: ui.Mods { cmd: true, opt: true } }, draw, test_action)
+    assert a.copy_path == Option.Some("/x")
+    scene.input_with(mut a, .Key { key: .Char { ch: 'o' }, mods: ui.Mods { cmd: true } }, draw, test_action)
+    assert a.jobs.len() == 1 && a.jobs[0] is .OpenFolder { path: "/x" }
 }
