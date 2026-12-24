@@ -322,6 +322,7 @@ priv fn panel(a: App, mut v: ui.View<Msg>) {
             v.col("numbers", ui.Box { w: .Fixed(inner - drop) }) { mut v =>
                 v.text("lead", lead, font(mut v, 13.0, ui.FACE_MEDIUM, 0.72))
                 v.text("total", size_text(a.shown.to_u64()), font(mut v, if a.shown >= 1.0e11 { 36.0 } else { 41.0 }, SERIF, 1.0))
+                if std.os.target_os() == 2 { v.text("sizeBasis", "Logical size · not space freed", font(mut v, 12.0, ui.FACE_REGULAR, 0.72)) }
             }
             if a.flow.enabled || std.os.target_os() != 1 {
                 v.stack("drop", ui.Box { w: .Fixed(drop), h: .Fixed(drop * 1.145) }) { mut v =>
@@ -408,14 +409,19 @@ priv fn categories(a: App, d: Disk, mut v: ui.View<Msg>, inner: f32) {
     } else { kinds(a, d, mut v, inner) }
 }
 
-/// The disk as one glass tube: what stays, what can go, and what is free.
-priv fn tube(a: App, d: Disk, mut v: ui.View<Msg>, w: f32) {
-    let used = d.bytes(0).to_f64()
-    let all = if a.whole && a.space.total > 0 { a.space.total.to_f64() } else { std.num.max(used, 1.0) }
-    let bad = std.num.min(a.shown, used)
-    let taken = if a.whole && a.space.total > 0 && !a.reading { all - a.space.free.to_f64() } else { used }
+/// On Windows, volume capacity and logical scan totals cannot share a stack.
+priv fn tube_widths(a: App, used: f64, w: f32, windows: bool) -> (f32, f32) {
+    let volume = a.whole && a.space.total > 0
+    let capacity_only = volume && windows
+    let all = if volume { a.space.total.to_f64() } else { std.num.max(used, 1.0) }
+    let bad = if capacity_only { 0.0 } else { std.num.min(a.shown, used) }
+    let taken = if volume && (capacity_only || !a.reading) { all - a.space.free.to_f64() } else { used }
     let keep = (w.to_f64() * std.num.clamp((taken - bad) / all, 0.0, 1.0)).to_f32()
-    let red = (w.to_f64() * bad / all).to_f32()
+    (keep, (w.to_f64() * bad / all).to_f32())
+}
+
+priv fn tube(a: App, d: Disk, mut v: ui.View<Msg>, w: f32) {
+    let (keep, red) = tube_widths(a, d.bytes(0).to_f64(), w, std.os.target_os() == 2)
     v.stack("tube", ui.Box { w: .Fixed(w), h: .Fixed(12.0), style: v.style(ui.Style { radius: 6.0, clip_children: true, bg: .Some(ink(SOLID, 1.0)), border_w: 1.0, border: .Some(ink(0x382c2e, 1.0)) }) }) { mut v =>
         let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, keep, 12.0), fill: ink(0x6b5a58, 1.0) })
         if red > 0.0 { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(keep, 0.0, red, 12.0), fill: ink(0xf0223c, 1.0) }) }
