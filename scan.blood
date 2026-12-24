@@ -33,6 +33,9 @@ priv const OPTIONS: u64 = 0x21
 /// Lists a folder with sizes and times, hundreds of entries per call.
 pub shareable extern service Folder {
     @target(os: "windows") priv fn attributes(@ptr path: [u16]) -> u32 = "GetFileAttributesW"
+    @target(os: "windows") priv fn open_dir(@ptr path: [u16], access: u32, share: u32, security: u64, disposition: u32, flags: u32, template_handle: u64) -> u64 = "CreateFileW"
+    @target(os: "windows") priv fn case_info(handle: u64, kind: u32, mut info: WinCaseInfo, size: u32) -> i32 = "GetFileInformationByHandleEx"
+    @target(os: "windows") priv fn close_dir(handle: u64) -> i32 = "CloseHandle"
     @target(os: "windows") priv fn first(@ptr path: [u16], mut data: std.sys.WinFindDataW) -> u64 = "FindFirstFileW"
     @target(os: "windows") priv fn next_file(handle: u64, mut data: std.sys.WinFindDataW) -> i32 = "FindNextFileW"
     @target(os: "windows") priv fn close_find(handle: u64) -> i32 = "FindClose"
