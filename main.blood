@@ -115,6 +115,7 @@ fn work_off(jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) needs 
                     let _ = run_tool("C:\\Windows\\explorer.exe", ["/select,", usual_path(path)])
                 } else { reveal_path(path) }
             }
+            .OpenFolder { path } => { let _ = run_tool("/usr/bin/open", ["-a", "Finder", usual_path(path)]) }
         }
         continue()
     }
@@ -174,7 +175,7 @@ fn time_scan(root: str, now: u32) -> u8 needs { std.tasks.Tasks, std.os.Libc, Fo
 }
 
 /// Shows the window and keeps reading the disk until the user closes it.
-fn window(move app: App, jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) -> u8 needs { ui.WindowHost, Skin, std.tasks.Tasks, std.os.Libc, Folder } {
+fn window(move app: App, jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) -> u8 needs { std.sys.Fs, ui.WindowHost, Skin, std.tasks.Tasks, std.os.Libc, Folder } {
     let (w, h) = (1440.0f32, 900.0f32)
     let sh = ui.Window.open(w, h, "Leech", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard { unified_toolbar: true, min_w_pt: 900.0, min_h_pt: 640.0 })
     if !sh.is_open() { return 2 }
@@ -190,7 +191,7 @@ fn window(move app: App, jobs: std.sync.Channel<Job>, results: std.sync.Channel<
 }
 
 /// One scan and the time until the next one. True when the user asks for another.
-fn session(mut app: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) -> bool needs { ui.WindowHost, std.tasks.Tasks, std.os.Libc, Folder } {
+fn session(mut app: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) -> bool needs { std.sys.Fs, ui.WindowHost, std.tasks.Tasks, std.os.Libc, Folder } {
     let scan = Scan.new()
     defer (move scan).close()
     let root = app.disk.root.clone()
@@ -205,7 +206,7 @@ fn session(mut app: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, jobs: std.
     again
 }
 
-fn turn(mut app: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, scan: Scan, jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) -> bool needs { ui.WindowHost } {
+fn turn(mut app: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, scan: Scan, jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) -> bool needs { std.sys.Fs, ui.WindowHost } {
     let ev: buf<ui.engine.HostEvent> = std.buf.filled<ui.engine.HostEvent>(32, ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 })
     let started = std.perf.now_ns()
     let last = started
@@ -214,6 +215,9 @@ fn turn(mut app: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, scan: Scan, j
         let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut ev, 0, 32)
         let open = sh.poll_inputs_with(if moving { 1 } else { 60 }, mut into, mut scene, mut app, ui.OutlineText {}, draw) { mut a, move msg, move cmds => a.act(msg); move cmds }
         if !open { return false }
+        if std.mem.replace(mut app.copy_path, .None) is .Some(path) {
+            let _ = sh.clipboard_write(usual_path(path))
+        }
         let again = false
         for j in std.mem.replace(mut app.jobs, []) { if j is .Scan { again = true } else { let _ = jobs.try_send(j.clone()) } }
         if again { return true }

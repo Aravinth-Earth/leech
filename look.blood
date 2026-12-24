@@ -49,6 +49,10 @@ priv fn fit<M>(mut v: ui.View<M>, s: str, w: f32, f: ui.Font, cut: Cut) -> str {
 
 pub fn draw(a: App, mut v: ui.View<Msg>) {
     let (mw, mh) = a.map_size()
+    if std.os.target_os() == 1 {
+        v.key(ui.KeyIn.Char { ch: 'o' }, ui.Mods { cmd: true }, .OpenFolder)
+        v.key(ui.KeyIn.Char { ch: 'c' }, ui.Mods { cmd: true, opt: true }, .CopyPath)
+    }
     v.key(ui.KeyIn.Escape, ui.Mods {}, .Up)
     v.key(ui.KeyIn.Char { ch: 'r' }, ui.Mods { cmd: true }, .Rescan)
     v.row("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ink(BG, 1.0)) }) }) { mut v =>
@@ -620,7 +624,17 @@ priv fn card(a: App, d: Disk, node: u32, mut v: ui.View<Msg>, w: f32) {
         v.text("name", fit(mut v, name, w - 36.0, bold, .Middle), font(mut v, 15.0, ui.FACE_SEMIBOLD, 1.0))
         let path = fit(mut v, path_text(a, node), w - 38.0, ui.Font.sized(11.5, ui.FACE_REGULAR), .Front)
         v.text("where", path, font(mut v, 11.5, ui.FACE_REGULAR, 0.68))
-        v.text("size", size_text(d.bytes(node)), font(mut v, 32.0, SERIF, 1.0))
+        v.row("details", ui.Box { w: .Fixed(w - 34.0), align: .Center, gap: 4.0 }) { mut v =>
+            let size = size_text(d.bytes(node))
+            let finder = std.os.target_os() == 1
+            let points: f32 = if finder && d.is_dir(node) && v.measure_text(size, ui.Font.sized(32.0, SERIF)) > w - 170.0 { 22.0 } else { 32.0 }
+            v.text("size", size, font(mut v, points, SERIF, 1.0))
+            if finder {
+                v.space()
+                if d.is_dir(node) { v.button_box("open", "Open", .Fixed(48.0), .Fixed(26.0), plain, .OpenFolder) }
+                v.button_box("copy", "Copy Path", .Fixed(76.0), .Fixed(26.0), plain, .CopyPath)
+            }
+        }
         if item is .Some(it) {
             if !a.reading && it.kind != .Tree { v.text("age", "Last change ${age_text(it.age_days(d.now))}", font(mut v, 12.5, ui.FACE_REGULAR, 0.72)) }
             v.text("back", if it.kind == .Tree { "Review only · no files will move" } else if d.bloat(node) == 0 { "Outside the current filters" } else { it.kind.remedy() }, font(mut v, 12.5, ui.FACE_REGULAR, 0.72))
