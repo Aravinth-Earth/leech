@@ -15,13 +15,13 @@ extern service Skin {
 
 /// False when the machine cannot run the shaders. The map then shows flat boxes.
 pub fn dress(sh: ui.Window) -> bool needs { Skin } {
-    if std.os.target_os() == 2 { return false }
+    if std.os.target_os() != 1 { return false }
     let host = sh.core.host_handle()
     Skin.register(host, VESSEL, SHADER, "vessel_fs") == VESSEL && Skin.register(host, HALO, SHADER, "halo_fs") == HALO
 }
 
 pub fn dress_flow(sh: ui.Window) -> bool needs { Skin } {
-    if std.os.target_os() == 2 { return false }
+    if std.os.target_os() != 1 { return false }
     Skin.register(sh.core.host_handle(), FLOW, FLOW_SHADER, "flow_fs") == FLOW
 }
 

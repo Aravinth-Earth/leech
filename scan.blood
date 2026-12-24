@@ -9,6 +9,8 @@ priv const MAX_WORKERS: u64 = 8
 priv const CHUNK: u64 = 256 * 1024
 /// The contents are in the cloud. To list the folder would download it.
 priv const DATALESS: u32 = 0x4000_0000
+/// Linux `statx` marks the root of a mount, even one on the same device.
+priv const MOUNT_ROOT: u64 = 0x2000
 
 /// What `getattrlistbulk(2)` must return for every entry of a folder, as bits of `<sys/attr.h>`.
 @repr(C) @derive(Copy) priv struct Want {
@@ -73,7 +75,7 @@ priv fn entry_at(raw: [u8], at: u64) -> Entry {
         q += 8
     }
     if (common & 0x8) != 0 { let kind = std.bytes.load_u32_le(raw, q); e.regular = kind == 1; e.dir = kind == 2; q += 4 }
-    if (common & 0x400) != 0 { e.modified = std.num.clamp(std.bytes.load_u64_le(raw, q).to_i64(), 0, 0xFFFF_FFFF).to_u32(); q += 16 }
+    if (common & 0x400) != 0 { e.modified = seconds(std.bytes.load_u64_le(raw, q).to_i64()); q += 16 }
     if (common & 0x4_0000) != 0 { e.flags = std.bytes.load_u32_le(raw, q); q += 4 }
     if (common & 0x200_0000) != 0 { e.ino = std.bytes.load_u64_le(raw, q); q += 8 }
     if (dir & 0x4) != 0 { e.mounted = std.bytes.load_u32_le(raw, q) != 0; q += 4 }
@@ -215,57 +217,115 @@ priv fn Scan.list(s: Scan, job: Work, mut buf: std.bytes.Bytes, mut mine: Vec<Wo
     if std.os.target_os() == 2 {
         s.list_windows(job, mut me, mut mine, mut out)
     } else {
-        s.list_mac(job, mut buf, mut me, mut mine, mut out)
+        s.list_unix(job, mut buf, mut me, mut mine, mut out)
     }
     me.kids_end = out.kids.len().to_u32()
     me.links_end = out.links.len().to_u32()
     out.listed.push(me)
 }
 
-priv fn Scan.list_mac(s: Scan, job: Work, mut buf: std.bytes.Bytes, mut me: Listed, mut mine: Vec<Work>, mut out: Batch) needs { std.os.Libc, Folder } {
-    if std.os.target_os() != 1 { return }
+priv fn Scan.list_unix(s: Scan, job: Work, mut buf: std.bytes.Bytes, mut me: Listed, mut mine: Vec<Work>, mut out: Batch) needs { std.os.Libc, Folder } {
     try {
         let dir = std.os.DirFd.open_path_bytes(job.path.view_of(), false)?
         defer std.os.DirFd.close_quiet(move dir)
-        loop {
-            let want = Want {}
-            let n = { let into: [u8] = buf.slice_mut(0, CHUNK); Folder.read_some(dir.raw_fd(), mut want, mut into, OPTIONS)? }
-            if n <= 0 { break }
-            let raw: [u8] = buf.view_of()
-            let at: u64 = 0
-            for _ in 0..n.to_u64() {
-                let e = entry_at(raw, at)
-                at = e.end
-                if e.name_end == e.name_at { continue }
-                let name = raw[e.name_at..e.name_end]
-                let mark = mark_of(name)
-                me.marks = me.marks | mark
-                if mark == GIT && e.regular && (e.flags & DATALESS) == 0 && linked_tree(dir) { me.marks = me.marks | LINKED }
-                if e.dir {
-                    if e.mounted || (e.flags & DATALESS) != 0 { continue }
-                    let id = s.next_id.fetch_add(1, .Relaxed)
-                    out.add_kid(id, name, true, 0, 0)
-                    let path = std.bytes.Bytes.with_capacity(job.path.len() + name.len + 1)
-                    path.push_bytes(job.path.view_of())
-                    if path.len() > 1 { path.push_byte('/') }
-                    path.push_bytes(name)
-                    mine.push(Work { id, path })
-                    continue
+        if std.os.target_os() == 1 {
+            loop {
+                let want = Want {}
+                let n = { let into: [u8] = buf.slice_mut(0, CHUNK); Folder.read_some(dir.raw_fd(), mut want, mut into, OPTIONS)? }
+                if n <= 0 { break }
+                let raw: [u8] = buf.view_of()
+                let at: u64 = 0
+                for _ in 0..n.to_u64() {
+                    let e = entry_at(raw, at)
+                    at = e.end
+                    if e.name_end == e.name_at { continue }
+                    s.add_entry(job, dir, e, raw[e.name_at..e.name_end], mut mine, mut out, mut me)
                 }
-                me.files += 1
-                me.newest = std.num.max(me.newest, e.modified)
-                let shared = e.links > 1 || e.clones > 1
-                let id = job.id
-                if e.bytes >= BIG_FILE {
-                    id = s.next_id.fetch_add(1, .Relaxed)
-                    out.add_kid(id, name, false, if shared { 0 } else { e.bytes }, e.modified)
-                } else if !shared { me.loose += e.bytes }
-                // Inodes and clone IDs come from the same counter of the volume. A file's first
-                // clone ID is its inode, so the two never name different files.
-                if shared && e.bytes > 0 { out.links.push(Link { shared: if e.clones > 1 { e.clone_id } else { e.ino }, id, bytes: e.bytes }) }
             }
+        } else if std.os.linux() {
+            s.list_linux(job, dir, mut buf, mut mine, mut out, mut me)?
+        } else {
+            me.denied = true
         }
     } catch { std.os.Errno { .. } => me.denied = true }
+}
+
+priv fn Scan.list_linux(s: Scan, job: Work, dir: std.os.DirFd, mut buf: std.bytes.Bytes, mut mine: Vec<Work>, mut out: Batch, mut me: Listed) needs { std.os.Libc } fails { std.os.Errno } {
+    let dev = std.sys.stat_dev(dir.borrow().fstat()?)
+    let cur = std.os.DirCursor.new()
+    while !s.stop.load(.Acquire) {
+        let .Some(raw) = cur.next(dir, mut buf, CHUNK)? else { break }
+        let e = try { linux_entry(dir, dev, buf, raw)? } catch {
+            std.os.Errno { code } => {
+                // A name can disappear between reading the directory and statting it.
+                if code != std.os.ENOENT { me.denied = true }
+                continue
+            }
+        }
+        if e.mounted { continue }
+        s.add_entry(job, dir, e, buf.view_range(raw.name_off, raw.name_off + raw.name_len), mut mine, mut out, mut me)
+    }
+}
+
+/// `STATX_ATTR_MOUNT_ROOT` also catches same-device bind mounts. Older kernels still let us
+/// reject a change of device. `statx` and `fstatat` both report allocated blocks in 512-byte units.
+priv fn linux_entry(dir: std.os.DirFd, dev: u64, buf: std.bytes.Bytes, raw: std.os.RawDirent) -> Entry needs { std.os.Libc } fails { std.os.Errno } {
+    let st = std.os.zero_statx()
+    let ok = try {
+        dir.statx_in(buf, raw.name_off, raw.name_len, std.os.AT_SYMLINK_NOFOLLOW | std.os.AT_STATX_DONT_SYNC, std.os.STATX_LITE_MTIME, mut st)?
+        true
+    } catch {
+        std.os.Errno { code } => {
+            if code != std.os.ENOSYS && code != std.os.EPERM { fail std.os.Errno { code } }
+            false
+        }
+    }
+    if ok {
+        let kind = st.mode & 0xF000
+        return Entry {
+            end: 0, regular: kind == 0x8000, dir: kind == 0x4000
+            mounted: st.dev() != dev || (st.attributes & MOUNT_ROOT) != 0
+            ino: st.ino, links: st.nlink, bytes: st.blocks * 512, modified: seconds(st.mtime_sec)
+        }
+    }
+    let fallback = std.sys.zero_stat()
+    dir.fstatat_in(buf, raw.name_off, raw.name_len, mut fallback, std.os.AT_SYMLINK_NOFOLLOW)?
+    let kind = std.sys.stat_mode(fallback) & 0xF000
+    Entry {
+        end: 0, regular: kind == 0x8000, dir: kind == 0x4000, mounted: std.sys.stat_dev(fallback) != dev
+        ino: std.sys.stat_ino(fallback), links: std.num.min(std.sys.stat_nlink(fallback), 0xFFFF_FFFF).to_u32()
+        bytes: std.num.max(std.sys.stat_blocks(fallback), 0).to_u64() * 512, modified: seconds(std.sys.stat_mtime(fallback).sec)
+    }
+}
+
+priv fn seconds(time: i64) -> u32 { std.num.clamp(time, 0, 0xFFFF_FFFF).to_u32() }
+
+priv fn Scan.add_entry(s: Scan, job: Work, dir: std.os.DirFd, e: Entry, name: [u8], mut mine: Vec<Work>, mut out: Batch, mut me: Listed) needs { std.os.Libc } {
+    let mark = mark_of(name)
+    me.marks = me.marks | mark
+    if mark == GIT && e.regular && (e.flags & DATALESS) == 0 && linked_tree(dir) { me.marks = me.marks | LINKED }
+    if e.dir {
+        if e.mounted || (e.flags & DATALESS) != 0 { return }
+        let id = s.next_id.fetch_add(1, .Relaxed)
+        out.add_kid(id, name, true, 0, 0)
+        let path = std.bytes.Bytes.with_capacity(job.path.len() + name.len + 1)
+        path.push_bytes(job.path.view_of())
+        if path.byte(path.len() - 1) != '/' { path.push_byte('/') }
+        path.push_bytes(name)
+        mine.push(Work { id, path })
+        return
+    }
+    me.files += 1
+    me.newest = std.num.max(me.newest, e.modified)
+    let shared = e.links > 1 || e.clones > 1
+    let id = job.id
+    if e.bytes >= BIG_FILE {
+        id = s.next_id.fetch_add(1, .Relaxed)
+        out.add_kid(id, name, false, if shared { 0 } else { e.bytes }, e.modified)
+    } else if !shared { me.loose += e.bytes }
+    // On APFS, inodes and clone IDs come from the same counter of the volume. A file's first
+    // clone ID is its inode, so the two never name different files.
+    if shared && e.bytes > 0 { out.links.push(Link { shared: if e.clones > 1 { e.clone_id } else { e.ino }, id, bytes: e.bytes }) }
 }
 
 fn Batch.add_kid(mut b: Batch, id: u32, name: [u8], dir: bool, bytes: u64, newest: u32) {
@@ -279,7 +339,8 @@ fn Batch.add_kid(mut b: Batch, id: u32, name: [u8], dir: bool, bytes: u64, newes
 priv const LINKED: u16 = 1024
 priv fn linked_tree(dir: std.os.DirFd) -> bool needs { std.os.Libc } {
     try {
-        let file = dir.open_at_bytes(".git", std.os.o_nofollow() | (if std.os.target_os() == 1 { 4 } else { 0 }), 0)? // Darwin O_NONBLOCK
+        let nonblock: i32 = if std.os.linux() { 0x800 } else if std.os.target_os() == 1 { 4 } else { 0 } // O_NONBLOCK
+        let file = dir.open_at_bytes(".git", std.os.o_nofollow() | nonblock, 0)?
         defer std.os.close_quiet(move file)
         let bytes = std.bytes.Bytes.zeroed(4096)
         let n = { let buf: [u8] = bytes.slice_mut(0, 4096); file.read(mut buf)? }

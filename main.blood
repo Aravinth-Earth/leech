@@ -41,6 +41,7 @@ fn real_root(root: str) -> str { if root == "/" && std.os.target_os() == 1 { "/S
 /// The path that other tools expect for a path on the data volume.
 fn usual_path(path: str) -> str needs { std.sys.Fs } {
     if std.os.target_os() == 2 { return std.text.replace(path, "/", "\\") }
+    if std.os.target_os() != 1 { return path.clone() }
     let data = "/System/Volumes/Data"
     if !path.starts_with("$data/") { return path.clone() }
     let short = path[data.len()..path.len()].clone()
@@ -53,10 +54,10 @@ pub fn short_place(root: str, home: str) -> str {
 
 extern service Volume {
     @target(os: "windows") fn free_space(@ptr path: [u16], mut avail: u64, mut total: u64, mut free: u64) -> i32 = "GetDiskFreeSpaceExW"
-    @target(os: "macos") fn statfs(path: std.ffi.CStr, @ptr mut out: [u8]) -> i32 = "statfs";
+    @target(os: "linux", os: "macos") fn statfs(path: std.ffi.CStr, @ptr mut out: [u8]) -> i32 = "statfs";
 }
 
-/// Reads block size, blocks and available blocks from `struct statfs` of macOS.
+/// Reads the filesystem size and the space available to an unprivileged user.
 fn space_of(root: str) -> Space needs { Volume } {
     if std.os.target_os() == 2 {
         let path = win_wide(root)
@@ -69,11 +70,19 @@ fn space_of(root: str) -> Space needs { Volume } {
         try { let path = std.ffi.CStr.from_str(root)?; let out: [u8] = raw.slice_mut(0, 4096); Volume.statfs(path, mut out) == 0 } catch { std.Malformed { .. } => false }
     }
     if !ok { return Space {} }
-    let block = std.bytes.load_u32_le(raw.view_of(), 0).to_u64()
-    Space { total: block * std.bytes.load_u64_le(raw.view_of(), 8), free: block * std.bytes.load_u64_le(raw.view_of(), 24) }
+    let bytes: [u8] = raw.view_of()
+    if std.os.linux() {
+        // Linux x86_64: f_bsize, f_blocks, f_bavail and f_frsize are 64-bit fields.
+        let fragment = std.bytes.load_u64_le(bytes, 72)
+        let block = if fragment != 0 { fragment } else { std.bytes.load_u64_le(bytes, 8) }
+        return Space { total: block * std.bytes.load_u64_le(bytes, 16), free: block * std.bytes.load_u64_le(bytes, 32) }
+    }
+    if std.os.target_os() != 1 { return Space {} }
+    let block = std.bytes.load_u32_le(bytes, 0).to_u64()
+    Space { total: block * std.bytes.load_u64_le(bytes, 8), free: block * std.bytes.load_u64_le(bytes, 24) }
 }
 
-/// Runs the slow tools of macOS away from the window's thread.
+/// Runs the slow desktop tools away from the window's thread.
 fn work_off(jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) needs { std.sys.Process, std.sys.Fs } {
     loop {
         let job = try { jobs.recv()? } catch { std.sync.ChannelClosed {} => return }
@@ -84,26 +93,48 @@ fn work_off(jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) needs 
                 let _ = results.try_send(.Checked { node, review })
             }
             .Trash { node, path } => {
-                let problem = if std.os.target_os() == 2 { "Use File Explorer to review this folder." } else { run_tool("/usr/bin/trash", [usual_path(path)]) }
+                let problem = if std.os.target_os() == 2 { "Use File Explorer to review this folder." } else { trash_path(path) }
                 let _ = results.try_send(.Trashed { node, problem })
             }
             .Reveal { path } => {
                 if std.os.target_os() == 2 {
                     let _ = run_tool("C:\\Windows\\explorer.exe", ["/select,", usual_path(path)])
-                } else { let _ = run_tool("/usr/bin/open", ["-R", usual_path(path)]) }
+                } else { reveal_path(path) }
             }
         }
         continue()
     }
 }
 
-/// Runs a macOS tool and returns what went wrong, or nothing.
+fn trash_path(path: str) -> str needs { std.sys.Process, std.sys.Fs } {
+    if std.os.target_os() == 1 { return run_tool("/usr/bin/trash", [usual_path(path)]) }
+    if !std.os.linux() { return "Trash is not supported on this platform" }
+    // Disk.path uses display names. A replacement character may stand for an invalid UTF-8
+    // byte, so the path could name a different file that must not be moved to the trash.
+    if !path.starts_with("/") || path.contains("�") { return "Cannot safely move this path to Trash" }
+    run_tool("gio", ["trash", "--", path.clone()])
+}
+
+fn reveal_path(path: str) needs { std.sys.Process, std.sys.Fs } {
+    if std.os.target_os() == 1 { let _ = run_tool("/usr/bin/open", ["-R", usual_path(path)]); return }
+    if !std.os.linux() || !path.starts_with("/") { return }
+    // xdg-open cannot select the item. Open only its containing directory, not the item
+    // itself. Keep a trailing slash so a non-directory cannot be opened as a file.
+    let parent = std.path.parent(path) ?? "/"
+    if parent.contains("�") { return }
+    let dir = if parent.ends_with("/") { parent.clone() } else { "$parent/" }
+    let _ = run_tool("xdg-open", [dir])
+}
+
+/// Runs a desktop tool with an argument vector and returns what went wrong, or nothing.
 fn run_tool(program: str, args: Vec<str>) -> str needs { std.sys.Process } {
     let cmd = std.sys.command(program)
     for a in args { std.sys.arg(mut cmd, a) }
     try {
         let out = std.sys.Process.run_status(cmd)?
-        if out.status is .Code { code: 0 } { "" } else if out.stderr != "" { out.stderr.trim() } else { "$program failed" }
+        if out.status is .Code { code: 0 } { return "" }
+        let problem = out.stderr.trim()
+        if problem.is_empty() { "$program failed" } else { problem }
     } catch { std.sys.IoError { .. } => "$program did not start" }
 }
 
@@ -194,5 +225,5 @@ fn turn(mut app: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, scan: Scan, j
 pub fn load_font(mut sh: ui.Window) needs { ui.WindowHost } {
     if std.os.target_os() == 2 {
         let _ = sh.font(SERIF, "C:/Windows/Fonts/georgia.ttf", 0)
-    } else { let _ = sh.font(SERIF, SERIF_FILE, 2) }
+    } else if std.os.target_os() == 1 { let _ = sh.font(SERIF, SERIF_FILE, 2) }
 }
