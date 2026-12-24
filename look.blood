@@ -140,7 +140,7 @@ priv fn path_links(a: App, mut v: ui.View<Msg>, w: f32) {
     let visible = std.num.min(chain.len(), std.num.max(2u64, (w / 122.0).to_u64()))
     let each = (w - 12.0) / visible.to_f32() - 26.0
     let face = ui.Font.sized(size, ui.FACE_SEMIBOLD)
-    let root = if a.whole { "This Mac" } else if a.place == "~" { "~" } else { a.disk.name(0) }
+    let root = if a.whole && std.os.target_os() == 1 { "This Mac" } else if a.place == "~" { "~" } else { a.disk.name(0) }
     v.button_styled("root", if a.whole { root } else { fit(mut v, root, each, face, .Middle) }, link, .Go(0))
     let first = chain.len() - visible + 1
     for i in first..chain.len() {
@@ -274,7 +274,11 @@ priv fn foot(a: App, mut v: ui.View<Msg>, w: f32) {
             v.text("trace", fit(mut v, hint, w - 334.0, ui.Font.sized(12.0, ui.FACE_MEDIUM), .Front), font(mut v, 12.0, ui.FACE_MEDIUM, 0.86))
             return
         }
-        let left = if a.disk.denied > 0 && !a.reading { "macOS kept ${count_text(a.disk.denied)} folders private. Full Disk Access shows them." } else { "Red is what your tools can build or download again." }
+        let left = "Red is what your tools can build or download again."
+        if a.disk.denied > 0 && !a.reading {
+            let count = count_text(a.disk.denied)
+            left = if std.os.target_os() == 2 { "Windows could not read all entries in $count folders." } else { "macOS kept $count folders private. Full Disk Access shows them." }
+        }
         let right = if a.reading { "" } else { "${count_text(a.disk.files)} files in ${fixed(a.took.to_f64(), 1)} s" }
         // Describe the same target that a click opens.
         if a.filters.trees { left = "Worktree sizes include source files. Review each one." }
@@ -547,7 +551,7 @@ priv fn largest(a: App, d: Disk, mut v: ui.View<Msg>, w: f32) {
         if !a.filters.trees && a.note == "" {
             v.row("selection", ui.Box { w: .Fixed(w), h: .Fixed(28.0), align: .Center, gap: 6.0 }) { mut v =>
                 if a.bulk.nodes.is_empty() {
-                    v.text("help", "Check folders for bulk cleanup", font(mut v, 12.0, ui.FACE_MEDIUM, 0.8))
+                    v.text("help", if std.os.target_os() == 2 { "Select a folder to review in File Explorer" } else { "Check folders for bulk cleanup" }, font(mut v, 12.0, ui.FACE_MEDIUM, 0.8))
                 } else {
                     v.text("total", "${a.bulk.nodes.len()} selected · ${size_text(a.bulk_size())}", font(mut v, 12.0, ui.FACE_SEMIBOLD, 1.0))
                     v.space()

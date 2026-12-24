@@ -33,6 +33,10 @@ Write-Host $result
 if ($result -notmatch '^2 files,' -or $result -notmatch '1 items' -or $result -notmatch 'node_modules') {
     throw 'Unexpected scan total or cleanup category'
 }
+$checkout = (New-Item -Type Directory -Path "$sample/feature").FullName
+[IO.File]::WriteAllText("$checkout/.git", 'gitdir: C:\example\.git\worktrees\feature')
+Invoke-LeechTest '--time' "$ir/worktree.txt"
+if ((Get-Content "$ir/worktree.txt" -Raw) -notmatch '1 linked worktrees') { throw 'Worktree not recognized' }
 # Use the software Direct3D adapter on runners without a physical GPU.
 $env:BLOOD_UI_FORCE_WARP = '1'
 [IO.File]::WriteAllBytes("$sample/video.bin", [byte[]]::new(3000000))
