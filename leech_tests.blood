@@ -803,15 +803,30 @@ test "the client-side window dots send close, minimize and maximize" {
     let scene = ui.Scene.open<Msg>(2048, a.w, a.h)
     let sh = ui.Window.headless(.Dark)
     let _ = scene.step_with(a, mut sh, ui.OutlineText {}, draw)
-    scene.input_with(mut a, .Down { x: 45.0, y: 26.0 }, draw, test_action)
-    scene.input_with(mut a, .Up { x: 45.0, y: 26.0 }, draw, test_action)
+    scene.input_with(mut a, .Down { x: 488.0, y: 26.0 }, draw, test_action)
+    scene.input_with(mut a, .Up { x: 488.0, y: 26.0 }, draw, test_action)
     assert a.want_min && !a.want_max && !a.quit
-    scene.input_with(mut a, .Down { x: 66.0, y: 26.0 }, draw, test_action)
-    scene.input_with(mut a, .Up { x: 66.0, y: 26.0 }, draw, test_action)
+    scene.input_with(mut a, .Down { x: 515.0, y: 26.0 }, draw, test_action)
+    scene.input_with(mut a, .Up { x: 515.0, y: 26.0 }, draw, test_action)
     assert a.want_max && !a.quit
-    scene.input_with(mut a, .Down { x: 23.0, y: 26.0 }, draw, test_action)
-    scene.input_with(mut a, .Up { x: 23.0, y: 26.0 }, draw, test_action)
+    scene.input_with(mut a, .Down { x: 546.0, y: 26.0 }, draw, test_action)
+    scene.input_with(mut a, .Up { x: 546.0, y: 26.0 }, draw, test_action)
     assert a.quit
+}
+
+test "the header drags a frame-less window" {
+    let a = with_item(.Node)
+    a.picked = .None
+    a.csd = true
+    a.resize(900.0, 640.0)
+    a.grew(false)
+    let scene = ui.Scene.open<Msg>(2048, a.w, a.h)
+    let sh = ui.Window.headless(.Dark)
+    let _ = scene.step_with(a, mut sh, ui.OutlineText {}, draw)
+    scene.input_with(mut a, .Down { x: 150.0, y: 26.0 }, draw, test_action)
+    scene.input_with(mut a, .Move { x: 160.0, y: 26.0 }, draw, test_action)
+    scene.input_with(mut a, .Up { x: 160.0, y: 26.0 }, draw, test_action)
+    assert a.want_move && !a.quit && !a.want_min && !a.want_max
 }
 
 test "a newer release is offered and older ones are ignored" {

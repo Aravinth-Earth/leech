@@ -6,7 +6,7 @@
 /// read-only: it gets the .deb link instead.
 namespace leech
 
-pub const VERSION: str = "0.1.8"
+pub const VERSION: str = "0.1.9"
 /// The repository whose releases the updater reads and downloads from.
 pub const RELEASES_REPO: str = "Aravinth-Earth/leech"
 

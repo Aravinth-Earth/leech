@@ -23,7 +23,7 @@ blood build leech.main --release -o "$dist/_build/leech"
 
 # ---- tarball (user prefix install) ----
 w="$dist/_tar/leech-$ver-linux-x64"
-mkdir -p "$w/bin" "$w/lib/leech" "$w/share/applications" "$w/share/icons/hicolor/scalable/apps"
+mkdir -p "$w/bin" "$w/lib/leech" "$w/share/applications" "$w/share/icons/hicolor/scalable/apps" "$w/share/icons/hicolor/256x256/apps"
 cp "$dist/_build/leech" "$w/lib/leech/leech"
 chmod 755 "$w/lib/leech/leech"
 cp "$wgpu/lib/libwgpu_native.so" "$w/lib/leech/libwgpu_native.so"
@@ -38,6 +38,7 @@ chmod 755 "$w/bin/leech"
 sed 's|@EXEC@|leech|g' packaging/leech.desktop > "$w/share/applications/leech.desktop.in"
 sed -i 's|^Exec=leech @HOME@$|Exec=sh -c '"'"'leech "$HOME"'"'"'|' "$w/share/applications/leech.desktop.in"
 cp packaging/leech.svg "$w/share/icons/hicolor/scalable/apps/leech.svg"
+cp packaging/leech-256.png "$w/share/icons/hicolor/256x256/apps/leech.png"
 cp packaging/install-local.sh "$w/install-local.sh"
 chmod 755 "$w/install-local.sh"
 cp README.md LICENSE "$w/"
@@ -46,7 +47,7 @@ cp README.md LICENSE "$w/"
 # ---- deb (system install) ----
 d="$dist/_deb/leech_${ver}_amd64"
 mkdir -p "$d/DEBIAN" "$d/usr/lib/leech" "$d/usr/bin" "$d/usr/share/applications" \
-         "$d/usr/share/icons/hicolor/scalable/apps" "$d/usr/share/doc/leech"
+         "$d/usr/share/icons/hicolor/scalable/apps" "$d/usr/share/icons/hicolor/256x256/apps" "$d/usr/share/doc/leech"
 cp "$dist/_build/leech" "$d/usr/lib/leech/leech"
 cp "$wgpu/lib/libwgpu_native.so" "$d/usr/lib/leech/libwgpu_native.so"
 cat > "$d/usr/bin/leech" <<'WRAP'
@@ -57,6 +58,7 @@ chmod 755 "$d/usr/bin/leech"
 sed -e 's|@EXEC@|leech|g' packaging/leech.desktop > "$d/usr/share/applications/leech.desktop"
 sed -i 's|^Exec=leech @HOME@$|Exec=sh -c '"'"'leech "$HOME"'"'"'|' "$d/usr/share/applications/leech.desktop"
 cp packaging/leech.svg "$d/usr/share/icons/hicolor/scalable/apps/leech.svg"
+cp packaging/leech-256.png "$d/usr/share/icons/hicolor/256x256/apps/leech.png"
 cp README.md "$d/usr/share/doc/leech/README.md"
 cp LICENSE "$d/usr/share/doc/leech/copyright"
 cat > "$d/DEBIAN/control" <<CONTROL
