@@ -56,6 +56,7 @@ priv const GIT_HEAD: u16 = 2048
 priv const GIT_REFS: u16 = 4096
 priv const GIT_OBJECTS: u16 = 8192
 priv const BARE: u16 = GIT_HEAD | GIT_REFS | GIT_OBJECTS
+priv const CARGO_TOML_DIR: u16 = 16384 // Keep the CMake exclusion without treating this directory as a manifest.
 
 priv fn mark_of(name: [u8]) -> u16 {
     // Runs once per file on the disk, so the length sorts most of them out.
@@ -99,7 +100,7 @@ pub fn classify(name: str, parent: str, grand: str, own: u16, beside: u16, proje
         if name == "build" && (beside & PUBSPEC) != 0 || name == ".dart_tool" { return .Some(.Flutter) }
         if name == "build" && (beside & GRADLE) != 0 || name == "target" && (beside & MAVEN) != 0 || name == ".gradle" && (beside & (GIT | GRADLE)) != 0 { return .Some(.Java) }
         if name == "Pods" && (beside & PODFILE) != 0 { return .Some(.Xcode) }
-        if (own & CMAKE_CACHE) != 0 && (own & (GIT | PACKAGE | CARGO)) == 0 { return .Some(.Cpp) }
+        if (own & CMAKE_CACHE) != 0 && (own & (GIT | PACKAGE | CARGO | CARGO_TOML_DIR)) == 0 { return .Some(.Cpp) }
         if name == ".next" || name == ".nuxt" || name == ".turbo" || name == ".svelte-kit" || name == ".parcel-cache" || name == ".angular" { return .Some(.Web) }
         if (own & VENV) != 0 || name == "__pycache__" || name == ".mypy_cache" || name == ".pytest_cache" || name == ".ruff_cache" || name == ".tox" { return .Some(.Python) }
         if name == ".terraform" { return .Some(.Terraform) }

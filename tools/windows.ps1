@@ -21,6 +21,10 @@ $sample = Join-Path $ir "LibraryClients test é $([guid]::NewGuid())"
 $modules = (New-Item -Type Directory -Path "$sample/node_modules" -Force).FullName
 [IO.File]::WriteAllText("$sample/package.json", '{}')
 [IO.File]::WriteAllBytes("$modules/bundle.js", [byte[]]::new(2000000))
+$null = New-Item -Type Directory -Force -Path "$sample/valid/target", "$sample/ordinary/target", "$sample/ordinary/Cargo.toml"
+[IO.File]::WriteAllText("$sample/valid/Cargo.toml", '[package]')
+[IO.File]::WriteAllText("$sample/valid/target/unit.o", 'valid')
+[IO.File]::WriteAllText("$sample/ordinary/target/unit.o", 'no')
 New-Item -Type Junction -Path "$sample/loop" -Target $sample | Out-Null
 function Invoke-LeechTest([string]$Arguments, [string]$OutputPath) {
     $process = Start-Process $exe -ArgumentList "`"$sample`" $Arguments" -PassThru -RedirectStandardOutput $OutputPath
@@ -30,7 +34,7 @@ function Invoke-LeechTest([string]$Arguments, [string]$OutputPath) {
 Invoke-LeechTest '--time' "$ir/scan.txt"
 $result = Get-Content "$ir/scan.txt" -Raw
 Write-Host $result
-if ($result -notmatch '^2 files,' -or $result -notmatch '1 items' -or $result -notmatch 'node_modules') {
+if ($result -notmatch '^5 files,' -or $result -notmatch '2 items' -or $result -notmatch 'node_modules' -or $result -notmatch '(?m)^\s*5 B\t1\tRust builds\s*$') {
     throw 'Unexpected scan total or cleanup category'
 }
 $checkout = (New-Item -Type Directory -Path "$sample/feature").FullName
