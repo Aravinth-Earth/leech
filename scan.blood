@@ -154,6 +154,8 @@ pub fn Scan.cancel(s: Scan) { s.stop.store(true, .Release) }
 
 /// Lists everything below `root` and returns when all of it is in the channel.
 pub fn Scan.run(s: Scan, root: str) needs { std.tasks.Tasks, std.os.Libc } {
+    // The welcome screen has no folder yet: an empty scan ends at once.
+    if root.len == 0 { s.found.close(); return }
     s.open.store(1, .Release)
     let path = std.bytes.Bytes.with_capacity(root.len())
     path.push_str(root)

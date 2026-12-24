@@ -55,7 +55,7 @@ cat > "$d/usr/bin/leech" <<'WRAP'
 LD_LIBRARY_PATH="/usr/lib/leech${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" exec /usr/lib/leech/leech "$@"
 WRAP
 chmod 755 "$d/usr/bin/leech"
-sed -e 's|@EXEC@|leech|g' packaging/leech.desktop > "$d/usr/share/applications/leech.desktop"
+sed -e 's|@EXEC@|leech|g' -e 's|^Icon=.*|Icon=/usr/share/icons/hicolor/256x256/apps/leech.png|' packaging/leech.desktop > "$d/usr/share/applications/leech.desktop"
 sed -i 's|^Exec=leech @HOME@$|Exec=sh -c '"'"'leech "$HOME"'"'"'|' "$d/usr/share/applications/leech.desktop"
 cp packaging/leech.svg "$d/usr/share/icons/hicolor/scalable/apps/leech.svg"
 cp packaging/leech-256.png "$d/usr/share/icons/hicolor/256x256/apps/leech.png"

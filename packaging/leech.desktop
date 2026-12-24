@@ -8,6 +8,7 @@ Terminal=false
 Categories=Utility;FileTools;
 MimeType=inode/directory;
 StartupNotify=true
+StartupWMClass=leech
 Actions=Home;Computer;
 
 [Desktop Action Home]
