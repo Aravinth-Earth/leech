@@ -286,6 +286,8 @@ fn App.page_size(a: App) -> u64 {
 fn App.go(mut a: App, node: u32) {
     a.armed = false
     if node == a.focus { a.restack(); return }
+    // Moving the focus drops the old trace; the next 3D view starts from the new folder.
+    a.flow.pinned = NONE
     let full = a.map_rect()
     let old = a.focus
     a.past = move a.cells
@@ -371,7 +373,13 @@ pub fn App.act(mut a: App, msg: Msg) {
             a.armed = false
             a.hover = .None
             a.mouse = .None
-            if a.flow.open { a.refresh_flow() }
+            if a.flow.open {
+                // Starting 3D from the flat map traces the item picked there, or else the largest
+                // file under the focused folder; a trace from an earlier 3D visit is forgotten.
+                a.flow.pinned = NONE
+                if a.picked is .Some(p) { if a.disk.under(p, a.focus) { a.flow.pinned = p } }
+                a.refresh_flow()
+            }
         }
         .Replay => {
             a.armed = false
