@@ -5,14 +5,6 @@ pub fn main() -> u8 {
     provide { std.sys.Host, std.os.Libc, ui.WindowHost, Volume, Skin, std.tasks.Tasks = std.tasks.PoolTasks } {
         let args = std.os.args()
         let home = std.sys.Env.var("HOME") ?? "/"
-        if args.len() > 0 {
-            let flag = args[0]
-            if flag == "--version" || flag == "-V" { return say("leech ${VERSION}") }
-            if flag == "--help" || flag == "-h" {
-                return say("usage: leech [FOLDER] [--time] [--render FROM TO ...]\n       leech --version | --update\n\nScans FOLDER (default /) and opens the map. --update checks GitHub releases and installs the Linux tarball.")
-            }
-            if flag == "--update" { return say(update_now("${home}/.cache/leech/update")) }
-        }
         let root = if args.is_empty() { "/" } else { args[0].clone() }
         if !root.starts_with("/") { root = std.path.normalize(std.path.join(std.sys.Env.var("PWD") ?? "/", root)) }
         if !(std.sys.Fs.exists(root) ?? false) { std.sys.Stdio.eprintln("leech: $root does not exist"); return 1 }
@@ -36,11 +28,6 @@ pub fn main() -> u8 {
         }
         code
     }
-}
-
-/// Prints a line on standard output and succeeds when it was written.
-fn say(text: str) -> u8 needs { std.sys.Stdio } {
-    try { std.sys.Stdio.write_out("${text}\n")?; 0 } catch { std.sys.IoError { .. } => 1 }
 }
 
 /// Unix seconds, to compare with the times of files.
@@ -95,11 +82,6 @@ fn work_off(jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) needs 
                 let _ = results.try_send(.Chosen { path, space: Space {}, problem })
             }
             .Switch { path } => { let _ = results.try_send(.Chosen { path, space: Space {}, problem: "" }) }
-            .Update { dir } => { let text = update_now(dir); let _ = results.try_send(.Updated { text }) }
-            .CheckUpdate => {
-                let latest = latest_release()
-                if latest.ok { let _ = results.try_send(.UpdateOffered { version: latest.tag.clone() }) }
-            }
             .Check { node, path, online } => {
                 let review = review_tree(usual_path(path), online)
                 let _ = results.try_send(.Checked { node, review })
@@ -239,11 +221,6 @@ fn session(mut app: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, jobs: std.
     let root = app.disk.root.clone()
     let again = false
     app.jobs = []
-    // Once per launch: ask GitHub whether a newer release exists, in the background.
-    if !app.checked_update {
-        app.checked_update = true
-        app.jobs.push(.CheckUpdate)
-    }
     let vols = copy_vols(app.vols)
     scope {
         let reader = fork { if vols.is_empty() { scan.run(root) } else { scan.run_roots(vols) } }

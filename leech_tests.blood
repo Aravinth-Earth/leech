@@ -736,50 +736,6 @@ test "machine volumes are numbered from one with a name each" {
     }
 }
 
-test "release versions compare numerically" {
-    assert newer_version("0.2.0", "0.1.0")
-    assert newer_version("0.10.0", "0.9.9")
-    assert newer_version("1.0.0", "0.99.99")
-    assert !newer_version("0.1.0", "0.1.0")
-    assert !newer_version("0.0.9", "0.1.0")
-    assert plain_version("v1.2.3") == "1.2.3"
-    assert plain_version("1.2.3") == "1.2.3"
-}
-
-test "the release JSON yields tag and asset links" {
-    let body = "{\"url\":\"x\",\"tag_name\":\"v0.2.0\",\"assets\":[{\"name\":\"leech-0.2.0-linux-x64.tar.gz\",\"browser_download_url\":\"https://e/t.tgz\"},{\"name\":\"SHA256SUMS.txt\",\"browser_download_url\":\"https://e/S\"},{\"name\":\"leech_0.2.0_amd64.deb\",\"browser_download_url\":\"https://e/d.deb\"}]}"
-    assert json_field(body, "tag_name", 0) == Option.Some("v0.2.0")
-    assert asset_url(body, "SHA256SUMS.txt") == "https://e/S"
-    assert asset_url(body, "leech_0.2.0_amd64.deb") == "https://e/d.deb"
-    assert asset_url(body, "missing.tar.gz") == ""
-}
-
-test "SHA256SUMS lines match by file name" {
-    let h = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-    let sums = "${h}  leech-0.1.0-linux-x64.tar.gz\n"
-    assert sums_hash(sums, "leech-0.1.0-linux-x64.tar.gz") == h
-    assert sums_hash(sums, "leech-0.2.0-linux-x64.tar.gz") == ""
-}
-
-test "the pretty-printed release JSON yields asset links too" {
-    let body = "{\n  \"tag_name\": \"v0.2.0\",\n  \"assets\": [\n    {\n      \"name\": \"leech-0.2.0-linux-x64.tar.gz\",\n      \"browser_download_url\": \"https://e/t.tgz\"\n    },\n    {\n      \"name\": \"SHA256SUMS.txt\",\n      \"browser_download_url\": \"https://e/S\"\n    }\n  ]\n}"
-    assert json_field(body, "tag_name", 0) == Option.Some("v0.2.0")
-    assert asset_url(body, "leech-0.2.0-linux-x64.tar.gz") == "https://e/t.tgz"
-    assert asset_url(body, "SHA256SUMS.txt") == "https://e/S"
-}
-
-test "the Update button queues an update and shows its answer" {
-    let a = App { disk: Disk.new("/x", 0), place: "/x", home: "/home/me" }
-    a.act(.Update)
-    assert a.busy && a.jobs.len() == 1 && a.jobs[0] is .Update { .. }
-    assert a.note != ""
-    a.take(.Updated { text: "Leech is up to date (v0.1.7)." })
-    assert !a.busy && a.note == "Leech is up to date (v0.1.7)."
-    let b = App { disk: Disk.new("/x", 0), place: "/x" }
-    b.act(.Update)
-    assert b.jobs.is_empty()
-}
-
 test "window control messages set one-shot flags" {
     let a = App { disk: Disk.new("/x", 0), place: "/x" }
     a.act(.CloseWindow)
@@ -812,15 +768,4 @@ test "the client-side window dots send close, minimize and maximize" {
     scene.input_with(mut a, .Down { x: 23.0, y: 26.0 }, draw, test_action)
     scene.input_with(mut a, .Up { x: 23.0, y: 26.0 }, draw, test_action)
     assert a.quit
-}
-
-test "a newer release is offered and older ones are ignored" {
-    let a = with_item(.Node)
-    a.take(.UpdateOffered { version: "9.9.9" })
-    assert a.update_to == "9.9.9"
-    a.take(.UpdateOffered { version: "0.0.1" })
-    assert a.update_to == "9.9.9"
-    let fresh = with_item(.Node)
-    fresh.take(.UpdateOffered { version: "0.0.1" })
-    assert fresh.update_to == ""
 }
