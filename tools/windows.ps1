@@ -37,6 +37,7 @@ Write-Host $result
 if ($result -notmatch '^5 files,' -or $result -notmatch '2 items' -or $result -notmatch 'node_modules' -or $result -notmatch '(?m)^\s*5 B\t1\tRust builds\s*$') {
     throw 'Unexpected scan total or cleanup category'
 }
+if ($result -notmatch '(?m)^Sizes are logical file lengths, not estimates of space freed\.\r?$') { throw 'Missing Windows logical size explanation' }
 $checkout = (New-Item -Type Directory -Path "$sample/feature").FullName
 [IO.File]::WriteAllText("$checkout/.git", 'gitdir: C:\example\.git\worktrees\feature')
 Invoke-LeechTest '--time' "$ir/worktree.txt"

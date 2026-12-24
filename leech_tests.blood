@@ -25,6 +25,18 @@ test "Cargo aliases require known insensitive parent directory metadata" {
     assert classify("TARGET", "app", "", 0, aliases, false) is .None
 }
 
+test "Windows volume usage does not mix logical file lengths with free space" {
+    let a = App { place: "volume", disk: Disk.new("volume", 0), whole: true, space: Space { total: 100, free: 75 }, shown: 400.0 }
+    let (used, marked) = tube_widths(a, 800.0, 100.0, true)
+    assert used == 25.0 && marked == 0.0
+    a.reading = true
+    let (reading, red) = tube_widths(a, 800.0, 100.0, true)
+    assert reading == 25.0 && red == 0.0
+    a.whole = false
+    let (rest, matching) = tube_widths(a, 800.0, 100.0, true)
+    assert rest == 50.0 && matching == 50.0
+}
+
 test "a node_modules that belongs to an installed program is left alone" {
     assert classify("node_modules", "some.extension-1.2.0", "extensions", 0, PACKAGE, false) is .None
     assert !holds_projects("Slack.app", 0, true)
