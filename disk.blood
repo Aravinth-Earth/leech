@@ -62,7 +62,9 @@ pub struct Disk {
 
 pub fn Disk.new(root: str, now: u32) -> Disk {
     let d = Disk { root: root.clone(), nodes: [Node { dir: true }], names: std.bytes.Bytes.new(), now }
-    d.nodes[0].role = if root.contains("/.") || root.contains("/Library") { SYSTEM } else { PROJECT }
+    let project = if std.os.target_os() == 2 { windows_project_root(root) }
+        else { !root.contains("/.") && !root.contains("/Library") }
+    d.nodes[0].role = if project { PROJECT } else { SYSTEM }
     d
 }
 
@@ -103,6 +105,9 @@ priv fn Disk.add_folder(mut d: Disk, b: Batch, l: Listed) -> bool {
         }
     }
     if l.denied { d.denied += 1 }
+    if i == 0 && std.os.target_os() == 2 && (l.denied || l.skipped || (l.marks & BARE) == BARE) {
+        d.nodes[0].role = SYSTEM
+    }
     if i != 0 { d.judge(l.id, l.identity) }
     let role = d.nodes[i].role
     let inside = role == BLOAT || role == INSIDE

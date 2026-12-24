@@ -742,6 +742,16 @@ test "compact checkboxes, review and confirmation queue each folder once and rep
     assert a.drained == 25_000_000 && a.disk.bytes(5) == 20_000_000 && a.results.len() == 4
 }
 
+test "Windows root checks use whole folder names regardless of case" {
+    assert windows_project_root("C:/")
+    assert windows_project_root("D:/src/LibraryClients")
+    assert windows_project_root("D:/src/LIBRARYclients/AppDataTools")
+    for folder in ["Library", "liBRary", "aPPdata", "Windows", "Program Files", "PROGRAM FILES (x86)", "ProgramData", "SYSTEM", "extensions", "NODE_MODULES", ".hidden", "Editor.APP"] {
+        assert !windows_project_root("D:/src/$folder")
+        assert !windows_project_root("D:/src/$folder/libraryClients")
+    }
+}
+
 test "Windows uses the selected drive, normalizes separators and skips links and cloud recalls" {
     assert windows_root("D:\\Data\\demo\\..\\sample", "C:\\Users\\me") == "D:/Data/sample"
     assert windows_root("build output", "C:\\Projects") == "C:/Projects/build output"

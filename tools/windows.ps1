@@ -16,8 +16,8 @@ Copy-Item "$ir/blood0.exe" $exe
 Copy-Item LICENSE, README.md, "$ir/THIRD-PARTY-NOTICES.md", "$ir/UNICODE-LICENSE.txt" $dist
 Copy-Item "$ir/LICENSE" "$dist/Blood-LICENSE.txt"
 
-# The same GUI executable exposes a read-only scan mode. Include spaces, Unicode and a loop.
-$sample = Join-Path ([IO.Path]::GetTempPath()) "Leech test é $([guid]::NewGuid())"
+# Test a project path outside the protected AppData Temp. Include spaces, Unicode and a loop.
+$sample = Join-Path $ir "LibraryClients test é $([guid]::NewGuid())"
 $modules = (New-Item -Type Directory -Path "$sample/node_modules" -Force).FullName
 [IO.File]::WriteAllText("$sample/package.json", '{}')
 [IO.File]::WriteAllBytes("$modules/bundle.js", [byte[]]::new(2000000))
@@ -59,3 +59,33 @@ try {
 [IO.File]::WriteAllBytes([IO.Path]::Combine($sample, "omitted-$([char]0xD800)"), [byte[]]::new(1))
 Invoke-LeechTest '--time' "$ir/partial.txt"
 if ((Get-Content "$ir/partial.txt" -Raw) -notmatch '\b1 private,') { throw 'A skipped filename must mark its folder incomplete' }
+
+# Match the reported Rust project from the parent and from the project itself.
+$parent = Join-Path $ir "roots-$([guid]::NewGuid())"
+$project = Join-Path $parent 'LibraryClients'
+$null = New-Item -ItemType Directory -Path "$project/target", "$project/.git" -Force
+[IO.File]::WriteAllText("$project/Cargo.toml", '')
+[IO.File]::WriteAllBytes("$project/target/build", [byte[]]::new(65536))
+foreach ($sample in @($parent, $project)) {
+    Invoke-LeechTest '--time' "$ir/rust.txt"
+    if ((Get-Content "$ir/rust.txt" -Raw) -notmatch 'Rust builds') { throw "Missing Rust build under $sample" }
+}
+
+# A bare Git repository must not qualify as a project root.
+$sample = Join-Path $ir "LibraryClients-bare-$([guid]::NewGuid())"
+$null = New-Item -ItemType Directory -Path "$sample/refs", "$sample/objects", "$sample/target" -Force
+[IO.File]::WriteAllText("$sample/HEAD", 'ref: refs/heads/main')
+[IO.File]::WriteAllText("$sample/Cargo.toml", '')
+[IO.File]::WriteAllText("$sample/target/file", 'x')
+Invoke-LeechTest '--time' "$ir/bare.txt"
+if ((Get-Content "$ir/bare.txt" -Raw) -notmatch '^3 files, [^\r\n]*0 B bloat in 0 items') { throw 'Expected a protected bare repository' }
+
+# A protected ancestor must still block a direct scan, even with different casing.
+foreach ($path in @('AppData/LibraryClients', 'aPpDaTa/libraryClients', 'lIBRary/client', 'Example.APP/client')) {
+    $sample = Join-Path $ir "guard-$([guid]::NewGuid())/$path"
+    $null = New-Item -ItemType Directory -Path "$sample/node_modules" -Force
+    [IO.File]::WriteAllText("$sample/package.json", '{}')
+    [IO.File]::WriteAllText("$sample/node_modules/file.js", 'x')
+    Invoke-LeechTest '--time' "$ir/protected.txt"
+    if ((Get-Content "$ir/protected.txt" -Raw) -notmatch '^2 files, [^\r\n]*0 B bloat in 0 items') { throw "Expected a protected root under $sample" }
+}

@@ -125,6 +125,25 @@ pub fn classify(name: str, parent: str, grand: str, own: u16, beside: u16, proje
 /// itself has lost its project, so what is in it cannot be installed again.
 priv fn holds_projects(name: str, own: u16, parent: bool) -> bool {
     if (own & GIT) != 0 { return true }
-    if std.os.target_os() == 2 && (name == "AppData" || name == "Windows" || name == "Program Files" || name == "Program Files (x86)" || name == "ProgramData") { return false }
-    parent && !name.starts_with(".") && name != "Library" && name != "System" && name != "extensions" && name != "node_modules" && !name.ends_with(".app")
+    if !parent { return false }
+    if std.os.target_os() == 2 { return windows_project_folder(name) }
+    !name.starts_with(".") && name != "Library" && name != "System" && name != "extensions" && name != "node_modules" && !name.ends_with(".app")
+}
+
+/// Use the same names for a selected Windows path and its enumerated folders.
+priv fn windows_project_folder(name: str) -> bool {
+    let lower = std.text.ascii_lower_str(name)
+    if lower.starts_with(".") || lower.ends_with(".app") { return false }
+    match lower {
+        "library" | "system" | "extensions" | "node_modules" => false
+        "appdata" | "windows" | "program files" | "program files (x86)" | "programdata" => false
+        _ => true
+    }
+}
+
+priv fn windows_project_root(root: str) -> bool {
+    for part in root.split("/") {
+        if !windows_project_folder(part) { return false }
+    }
+    true
 }
