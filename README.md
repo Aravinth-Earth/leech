@@ -1,6 +1,6 @@
 # Leech 🩸
 
-A native disk explorer built with [Blood](https://github.com/anomalyco/blood). Leech uses Metal on macOS and Direct3D 12 on Windows.
+A native disk explorer built with [Blood](https://github.com/anomalyco/blood). Leech uses Metal on macOS, Vulkan on Linux and Direct3D 12 on Windows.
 
 ## Install with Homebrew
 
@@ -15,6 +15,21 @@ Pass a folder to limit the scan. Use `leech /` for **This Mac**. macOS can restr
 
 The [Homebrew formula](https://github.com/cyriltovena/homebrew-tap) installs a prebuilt command with an ad hoc signature. The binary has no Apple notarization.
 
+## Linux with Nix
+
+From this checkout, run the graphical explorer or print a scan summary:
+
+```sh
+nix run . -- "$HOME"
+nix run . -- "$HOME" --time
+```
+
+The flake supplies Blood 0.0.20, Clang, wgpu-native and the desktop tools. The graphical view needs a Vulkan driver and a Wayland or X11 session. On x86-64 the Blood compiler requires x86-64-v3. Tested on x86-64 NixOS with Wayland.
+
+Linux uses flat tiles. The liquid effects and 3D view require Metal. Scans count allocated blocks, skip mounted subdirectories and do not follow directory symlinks. Scan each mounted volume separately. Reflinks can count more than once. The desktop actions use xdg-open and GIO Trash.
+
+For local development with Blood 0.0.20 already installed, run `nix develop`, then `blood pkg fetch` and `blood test`.
+
 ## Windows preview
 
 Use Windows 10 or 11 on x64 with AVX2. Extract the Windows zip from [Releases](https://github.com/cyriltovena/leech/releases). Open **Leech.exe** to scan your user profile. The preview is unsigned. If Windows reports a missing VCRUNTIME140.dll, install the [Microsoft Visual C++ x64 runtime](https://aka.ms/vc14/vc_redist.x64.exe). You can also drag a folder onto the executable or use PowerShell.
@@ -23,7 +38,7 @@ Use Windows 10 or 11 on x64 with AVX2. Extract the Windows zip from [Releases](h
 .\Leech.exe "D:\Projects"
 ```
 
-The Windows preview includes the live flat map, search, filters, worktree inspection and **Show in File Explorer**. It skips reparse points and offline placeholders. The sizes are logical file lengths, so sparse files and hard links can inflate totals. Review files in Explorer. Leech does not delete files on Windows. The 3D view and in-app Trash actions below are Mac features.
+The Windows preview includes the live flat map, search, filters, worktree inspection and **Show in File Explorer**. It skips reparse points and offline placeholders. The sizes are logical file lengths, so sparse files and hard links can inflate totals. Review files in Explorer. Leech does not delete files on Windows. The 3D view requires macOS.
 
 ## Explore your disk
 

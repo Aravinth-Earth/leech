@@ -17,7 +17,7 @@ priv fn output(cmd: std.sys.Command) -> Option<str> needs { std.sys.Process } {
 }
 
 priv fn git_at(path: str, args: Vec<str>) -> Option<str> needs { std.sys.Process } {
-    let cmd = std.sys.command(if std.os.target_os() == 2 { "C:\\Program Files\\Git\\cmd\\git.exe" } else { "/usr/bin/git" })
+    let cmd = std.sys.command(if std.os.target_os() == 2 { "C:\\Program Files\\Git\\cmd\\git.exe" } else if std.os.linux() { "git" } else { "/usr/bin/git" })
     std.sys.timeout(mut cmd, 6_000_000_000)
     for a in ["--no-optional-locks", "--no-lazy-fetch", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-C", path.clone()] { std.sys.arg(mut cmd, a) }
     for a in args { std.sys.arg(mut cmd, a) }
