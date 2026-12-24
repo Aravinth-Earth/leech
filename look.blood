@@ -166,14 +166,28 @@ priv fn control(mut v: ui.View<Msg>, on: bool) -> ui.StyleId {
     })
 }
 
+/// The band along the window frame that resizes it on a frame-less window.
+pub const FRAME_BAND: f32 = 6.0
+
 /// The window edges under a pointer: xdg bit 1 top, 2 bottom, 4 left, 8 right; 0 away from the frame.
-priv fn resize_edges(a: App, x: f32, y: f32) -> u64 {
-    let b: f32 = 5.0
+pub fn resize_edges(a: App, x: f32, y: f32) -> u64 {
+    let b = FRAME_BAND
     let top = if y < b { 1u64 } else { 0u64 }
     let bottom = if y > a.h - b { 2u64 } else { 0u64 }
     let left = if x < b { 4u64 } else { 0u64 }
     let right = if x > a.w - b { 8u64 } else { 0u64 }
     top | bottom | left | right
+}
+
+/// The cursor over the frame: horizontal over the side edges, vertical over the top and bottom,
+/// pointing at the corners the same way it points at the side edge (the host has no diagonal).
+pub fn frame_cursor(a: App, ptr: Option<(f32, f32)>) -> ui.PointerCursor {
+    if !a.csd { return .Default }
+    let .Some((x, y)) = ptr else { return .Default }
+    let e = resize_edges(a, x, y)
+    let side = (e & 12u64) != 0u64
+    let flat = (e & 3u64) != 0u64
+    if side { .ResizeEW } else if flat { .ResizeNS } else { .Default }
 }
 
 /// A drag on the window frame: the outer band resizes, anywhere else on a draggable header does nothing.
