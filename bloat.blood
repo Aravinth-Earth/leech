@@ -56,14 +56,14 @@ priv const GIT_HEAD: u16 = 2048
 priv const GIT_REFS: u16 = 4096
 priv const GIT_OBJECTS: u16 = 8192
 priv const BARE: u16 = GIT_HEAD | GIT_REFS | GIT_OBJECTS
-priv const CARGO_TOML_DIR: u16 = 16384 // Keep the CMake exclusion without treating this directory as a manifest.
+priv const CARGO_NON_FILE: u16 = 16384 // Keep the CMake exclusion for non-file Cargo.toml entries.
 
-priv fn mark_of(name: [u8]) -> u16 {
+priv fn mark_of(name: [u8], regular: bool) -> u16 {
     // Runs once per file on the disk, so the length sorts most of them out.
     match name.len {
         4 => if ascii_name(name, ".git") { GIT } else if same(name, "HEAD") { GIT_HEAD } else if same(name, "refs") { GIT_REFS } else { 0 }
         7 => if same(name, "objects") { GIT_OBJECTS } else if same(name, "pom.xml") { MAVEN } else if same(name, "Podfile") { PODFILE } else { 0 }
-        10 => if same(name, "Cargo.toml") { CARGO } else if same(name, "pyvenv.cfg") { VENV } else { 0 }
+        10 => if same(name, "Cargo.toml") { if regular { CARGO } else { CARGO_NON_FILE } } else if same(name, "pyvenv.cfg") { VENV } else { 0 }
         12 => if same(name, "package.json") { PACKAGE } else if same(name, "pubspec.yaml") { PUBSPEC } else if same(name, "CACHEDIR.TAG") { CACHE_TAG } else if same(name, "build.gradle") { GRADLE } else { 0 }
         14 => if same(name, "CMakeCache.txt") { CMAKE_CACHE } else { 0 }
         16 => if same(name, "build.gradle.kts") { GRADLE } else { 0 }
@@ -100,7 +100,7 @@ pub fn classify(name: str, parent: str, grand: str, own: u16, beside: u16, proje
         if name == "build" && (beside & PUBSPEC) != 0 || name == ".dart_tool" { return .Some(.Flutter) }
         if name == "build" && (beside & GRADLE) != 0 || name == "target" && (beside & MAVEN) != 0 || name == ".gradle" && (beside & (GIT | GRADLE)) != 0 { return .Some(.Java) }
         if name == "Pods" && (beside & PODFILE) != 0 { return .Some(.Xcode) }
-        if (own & CMAKE_CACHE) != 0 && (own & (GIT | PACKAGE | CARGO | CARGO_TOML_DIR)) == 0 { return .Some(.Cpp) }
+        if (own & CMAKE_CACHE) != 0 && (own & (GIT | PACKAGE | CARGO | CARGO_NON_FILE)) == 0 { return .Some(.Cpp) }
         if name == ".next" || name == ".nuxt" || name == ".turbo" || name == ".svelte-kit" || name == ".parcel-cache" || name == ".angular" { return .Some(.Web) }
         if (own & VENV) != 0 || name == "__pycache__" || name == ".mypy_cache" || name == ".pytest_cache" || name == ".ruff_cache" || name == ".tox" { return .Some(.Python) }
         if name == ".terraform" { return .Some(.Terraform) }

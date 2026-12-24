@@ -316,7 +316,7 @@ priv fn linux_entry(dir: std.os.DirFd, dev: u64, buf: std.bytes.Bytes, raw: std.
 priv fn seconds(time: i64) -> u32 { std.num.clamp(time, 0, 0xFFFF_FFFF).to_u32() }
 
 priv fn Scan.add_entry(s: Scan, job: Work, dir: std.os.DirFd, e: Entry, name: [u8], mut mine: Vec<Work>, mut out: Batch, mut me: Listed) needs { std.os.Libc } {
-    let mark = mark_of(name)
+    let mark = mark_of(name, e.regular)
     if mark != CACHE_TAG || (e.regular && (e.flags & DATALESS) == 0 && valid_cache_tag(dir, e.ino)) {
         me.marks = me.marks | mark
     }
