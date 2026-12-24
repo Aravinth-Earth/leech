@@ -14,8 +14,8 @@ priv const DATALESS: u32 = 0x4000_0000
 @repr(C) @derive(Copy) priv struct Want {
     groups: u16 = 5
     reserved: u16 = 0
-    /// Returned attributes, error, name, object type, modification time, flags and inode.
-    common: u32 = 0xA204_0409
+    /// Returned attributes, error, name, device, object type, modification time, flags and inode.
+    common: u32 = 0xA204_040B
     volume: u32 = 0
     /// Mount status.
     dir: u32 = 0x4
@@ -43,6 +43,7 @@ priv struct Entry {
     /// Something else is mounted here.
     mounted: bool = false
     flags: u32 = 0
+    device: u32 = 0
     ino: u64 = 0
     links: u32 = 1
     clone_id: u64 = 0
@@ -67,6 +68,7 @@ priv fn entry_at(raw: [u8], at: u64) -> Entry {
         e.name_end = e.name_at + std.bytes.load_u32_le(raw, q + 4).to_u64().saturating_sub(1)
         q += 8
     }
+    if (common & 0x2) != 0 { e.device = std.bytes.load_u32_le(raw, q); q += 4 }
     if (common & 0x8) != 0 { let kind = std.bytes.load_u32_le(raw, q); e.regular = kind == 1; e.dir = kind == 2; q += 4 }
     if (common & 0x400) != 0 { e.modified = std.num.clamp(std.bytes.load_u64_le(raw, q).to_i64(), 0, 0xFFFF_FFFF).to_u32(); q += 16 }
     if (common & 0x4_0000) != 0 { e.flags = std.bytes.load_u32_le(raw, q); q += 4 }
@@ -101,7 +103,7 @@ priv struct Work { id: u32, path: std.bytes.Bytes }
 }
 
 /// A subfolder, or a file large enough for a node.
-@derive(Copy) priv struct Kid { id: u32, name_at: u32, name_len: u16, dir: bool, bytes: u64, newest: u32 }
+@derive(Copy) priv struct Kid { id: u32, name_at: u32, name_len: u16, dir: bool, bytes: u64, newest: u32, identity: FolderId = FolderId {} }
 
 /// A file with several names, or one of several clones that share their blocks. The space exists
 /// once, so only the first one found counts.
@@ -228,6 +230,7 @@ priv fn Scan.list(s: Scan, job: Work, mut buf: std.bytes.Bytes, mut mine: Vec<Wo
                     if e.mounted || (e.flags & DATALESS) != 0 { continue }
                     let id = s.next_id.fetch_add(1, .Relaxed)
                     out.add_kid(id, name, true, 0, 0)
+                    out.kids[out.kids.len() - 1].identity = FolderId { device: e.device, ino: e.ino }
                     let path = std.bytes.Bytes.with_capacity(job.path.len() + name.len + 1)
                     path.push_bytes(job.path.view_of())
                     if path.len() > 1 { path.push_byte('/') }

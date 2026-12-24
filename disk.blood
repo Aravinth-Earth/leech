@@ -1,7 +1,10 @@
 /// The tree of a disk with its bloat marked, complete or still growing.
 namespace leech
 
+@derive(Copy) pub struct FolderId { device: u32 = 0, ino: u64 = 0 }
+
 @derive(Copy) pub struct Node {
+    identity: FolderId = FolderId {}
     /// Bytes in and below the node.
     bytes: u64 = 0
     /// How much of `bytes` is bloat that matches the filter.
@@ -101,7 +104,7 @@ priv fn Disk.add_folder(mut d: Disk, b: Batch, l: Listed) -> bool {
         while d.nodes.len() <= c { d.nodes.push(Node {}) }
         d.nodes[c] = Node {
             bytes: kid.bytes, bloat: if inside { kid.bytes } else { 0 }, parent: l.id, next: d.nodes[i].first
-            name_at: at, name_len: kid.name_len, newest: kid.newest, dir: kid.dir, role: if inside { INSIDE } else { role }
+            identity: kid.identity, name_at: at, name_len: kid.name_len, newest: kid.newest, dir: kid.dir, role: if inside { INSIDE } else { role }
         }
         d.nodes[i].first = kid.id
         sum += kid.bytes

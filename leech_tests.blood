@@ -629,3 +629,24 @@ test "compact checkboxes, review and confirmation queue each folder once and rep
     assert !a.busy && a.note.contains("1 failed") && a.bulk.nodes.is_empty()
     assert a.drained == 25_000_000 && a.disk.bytes(5) == 20_000_000 && a.results.len() == 4
 }
+
+test "cleanup checks the scanned directory identity before moving a path" {
+    provide { std.sys.Host, std.os.Libc, Folder, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let dir = std.r#test.TempDir.with_prefix("leech")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = dir.path()
+        put("$root/.next/file")?
+        let d = read_disk(root)
+        assert d.items.len() == 1
+        let job = d.trash_job(d.items[0].node)
+        let .Trash { path, identity, .. } = job else { assert false; return }
+        assert same_folder(path, identity)
+        assert run_tool("/bin/mv", [path.clone(), "$root/previous"]) == ""
+        assert !same_folder(path, identity)
+        assert run_tool("/bin/ln", ["-s", "$root/previous", path.clone()]) == ""
+        assert !same_folder(path, identity)
+        assert run_tool("/bin/mv", [path.clone(), "$root/link"]) == ""
+        put("$root/.next/new-data")?
+        assert !same_folder(path, identity)
+    }
+}

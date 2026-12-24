@@ -61,6 +61,18 @@ fn space_of(root: str) -> Space needs { Volume } {
     Space { total: block * std.bytes.load_u64_le(raw.view_of(), 8), free: block * std.bytes.load_u64_le(raw.view_of(), 24) }
 }
 
+/// Compare the final path without following a replacement symlink. A pathname
+/// can still change between this check and the external Trash command.
+fn same_folder(path: str, identity: FolderId) -> bool needs { std.sys.Process } {
+    if identity.device == 0 || identity.ino == 0 { return false }
+    let cmd = std.sys.command("/usr/bin/stat")
+    for arg in ["-f", "%d:%i:%HT", path.clone()] { std.sys.arg(mut cmd, arg) }
+    try {
+        let out = std.sys.Process.run_status(cmd)?
+        out.status is .Code { code: 0 } && out.stdout.trim() == "${identity.device}:${identity.ino}:Directory"
+    } catch { std.sys.IoError { .. } => false }
+}
+
 /// Runs the slow tools of macOS away from the window's thread.
 fn work_off(jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) needs { std.sys.Process, std.sys.Fs } {
     loop {
@@ -71,8 +83,10 @@ fn work_off(jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) needs 
                 let review = review_tree(usual_path(path), online)
                 let _ = results.try_send(.Checked { node, review })
             }
-            .Trash { node, path } => {
-                let problem = run_tool("/usr/bin/trash", [usual_path(path)])
+            .Trash { node, path, identity } => {
+                let target = usual_path(path)
+                let problem = if same_folder(target, identity) { run_tool("/usr/bin/trash", [target]) }
+                    else { "Folder changed or inaccessible. Rescan before cleanup." }
                 let _ = results.try_send(.Trashed { node, problem })
             }
             .Reveal { path } => { let _ = run_tool("/usr/bin/open", ["-R", usual_path(path)]) }
