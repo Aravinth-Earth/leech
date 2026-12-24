@@ -3636,3 +3636,10 @@ uint64_t blood_ui_clipboard_read(uint64_t host, uint8_t *out, uint64_t cap) {
 uint64_t blood_ui_clipboard_write(uint64_t host, const uint8_t *text, uint64_t len) {
     return ui_win_clipboard_set_utf8(host, text, len) ? 1 : 0;
 }
+
+// Window chrome: Windows keeps its native title bar; the app draws no window buttons there.
+uint64_t blood_ui_server_decor(uint64_t host) { (void)host; return 1u; }
+uint64_t blood_ui_minimize(uint64_t host) { (void)host; return 0u; }
+uint64_t blood_ui_toggle_maximize(uint64_t host) { (void)host; return 0u; }
+uint64_t blood_ui_begin_move(uint64_t host) { (void)host; return 0u; }
+uint64_t blood_ui_begin_resize(uint64_t host, uint64_t edges) { (void)host; (void)edges; return 0u; }

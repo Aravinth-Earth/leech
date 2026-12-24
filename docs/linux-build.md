@@ -67,6 +67,10 @@ with premultiplied source-over blending. `liquid.blood` holds `vessel_fs`, `halo
 to `blood_linux_register_material`, on macOS to `blood_mac_register_material`, and
 `liquid.blood` keeps both shader sources, picking WGSL or MSL with `std.os.linux()`.
 
+## Window frame (client-side decorations)
+
+`ui.Window.server_decor()` asks the host whether the compositor draws the frame (`blood_ui_server_decor`). On Wayland it reports whether `xdg-decoration` negotiated server-side; GNOME advertises no decoration manager, so it returns false and Leech draws its own close/minimize/maximize dots in the header, which calls `ui.Window.begin_move()` (`blood_ui_begin_move`) to drag the window. `minimize`, `toggle_maximize` and `begin_resize` map to `xdg_toplevel` requests (`set_minimized`, `set_maximized`/`unset_maximized`, `move`, `resize`) using the last pointer-press serial (`vendor/ui/linux/wayland_linux.c`). On X11 the window manager keeps its decorations (`server_decor` true; those operations return 0). The macOS and Windows hosts keep their native frames, where these calls are stubs.
+
 ## What differs from the macOS build
 
 | Part | macOS | Linux |
@@ -76,6 +80,7 @@ to `blood_linux_register_material`, on macOS to `blood_mac_register_material`, a
 | Map shaders | MSL via Metal | WGSL via the vendored UI library's material slots |
 | Trash | macOS Trash via `/usr/bin/trash` | freedesktop Trash: `gio trash`, then `trash-put` |
 | Reveal | Finder via `/usr/bin/open -R` | `org.freedesktop.FileManager1.ShowItems`, then `xdg-open` |
+| Window frame | native title bar | CSD dots on GNOME Wayland (`xdg-decoration` absent), WM title bar on X11/KDE/sway |
 | Mount points | skipped through `ATTR_DIR_MOUNTSTATUS` | skipped when `st_dev` differs from the folder |
 | Hard links | counted once | counted once (same as macOS) |
 | APFS clones | counted once through clone ID | not applicable |

@@ -81,6 +81,15 @@ pub fn draw(a: App, mut v: ui.View<Msg>) {
     }
 }
 
+/// A window-control dot: close (red), minimize (yellow), maximize (green) on the GNOME Wayland
+/// frame-less window.
+priv fn dot_btn(mut v: ui.View<Msg>, rgb: u32) -> ui.StyleId {
+    v.style(ui.Style {
+        radius: 7.0, pad: ui.Insets.zero(), bg: .Some(ink(rgb, 0.94)), hover_bg: .Some(ink(rgb, 1.0))
+        border_w: 1.0, border: .Some(ink(0x14090b, 0.55))
+    })
+}
+
 priv fn control(mut v: ui.View<Msg>, on: bool) -> ui.StyleId {
     v.style(ui.Style {
         font: ui.Font.aligned(12.0, ui.FACE_SEMIBOLD, .Center), text_trim: .Cap, radius: 6.0, pad: ui.Insets.xy(2.0, 4.0)
@@ -90,8 +99,19 @@ priv fn control(mut v: ui.View<Msg>, on: bool) -> ui.StyleId {
 }
 
 priv fn crumbs(a: App, mut v: ui.View<Msg>, w: f32) {
-    v.row("crumbs", ui.Box { h: .Fixed(TOP_H - 48.0), align: .Center, gap: 4.0, pad: ui.Insets { left: BUTTONS_W } }) { mut v =>
+    v.row("crumbs", ui.Box { h: .Fixed(TOP_H - 48.0), align: .Center, gap: 4.0 }) { mut v =>
+        if a.csd {
+            // A frame-less window: dragging the header asks the compositor to move it.
+            v.on_drag() { e => if e.kind is .Start { .Some(.StartMove) } else { .None } }
+        }
         let brand: f32 = if w > 720.0 { 135.0 } else { 94.0 }
+        if a.csd {
+            v.row("wctl", ui.Box { w: .Fixed(BUTTONS_W - 4.0), h: .Fixed(TOP_H - 48.0), align: .Center, gap: 8.0 }) { mut v =>
+                v.button_box("wclose", "", .Fixed(14.0), .Fixed(14.0), dot_btn(mut v, 0xe5484d), .CloseWindow)
+                v.button_box("wmin", "", .Fixed(14.0), .Fixed(14.0), dot_btn(mut v, 0xf5c542), .Minimize)
+                v.button_box("wmax", "", .Fixed(14.0), .Fixed(14.0), dot_btn(mut v, 0x3ecf4a), .Maximize)
+            }
+        } else { v.spacer("wpad", .Fixed(BUTTONS_W - 4.0), .Fixed(1.0)) }
         let trail = w - BUTTONS_W - 80.0 - (if a.flow.enabled { 120.0 } else { 0.0 }) - brand - 4.0
         v.stack("wordmark", ui.Box { w: .Fixed(brand), h: .Fixed(44.0) }) { mut v =>
             let wide = w > 720.0
@@ -122,7 +142,8 @@ priv fn crumbs(a: App, mut v: ui.View<Msg>, w: f32) {
         })
         // Open, Home, This Computer and Update sit right of the spacer; the search field gives them room.
         let wide = w >= 900.0
-        let quick = if wide { 326.0 } else if w >= 780.0 { 260.0 } else { 0.0 }
+        let offered = if a.update_to != "" { 44.0 } else { 0.0 }
+        let quick = if wide { 326.0 + offered } else if w >= 780.0 { 260.0 } else { 0.0 }
         v.field("query", if a.filters.trees { "Search worktree paths" } else if w < 600.0 { "Search paths or types" } else { "Search cleanup paths or categories" }, a.filters.query, ui.FieldSpec { w: .Fixed(std.num.min(w - 287.0 - quick, 372.0)), h: .Fixed(32.0), style: search }) { move text => .Search(move text) }
         if a.filters.active() || a.matches_only {
             v.button_box("reset", "Reset", .Fixed(58.0), .Fixed(30.0), control(mut v, false), .ResetFilters)
@@ -132,7 +153,10 @@ priv fn crumbs(a: App, mut v: ui.View<Msg>, w: f32) {
             if !a.busy { v.button_box("folder", "Open…", .Fixed(62.0), .Fixed(26.0), control(mut v, false), .OpenFolder) }
             if !a.busy && a.home != "" { v.button_box("home", "Home", .Fixed(58.0), .Fixed(26.0), control(mut v, false), .Home) }
             if !a.busy { v.button_box("computer", "This Computer", .Fixed(116.0), .Fixed(26.0), control(mut v, false), .Computer) }
-            if wide && !a.busy && a.home != "" { v.button_box("update", "Update", .Fixed(62.0), .Fixed(26.0), control(mut v, false), .Update) }
+            if wide && !a.busy && a.home != "" {
+                if a.update_to != "" { v.button_box("update", "Update ${a.update_to}", .Fixed(104.0), .Fixed(26.0), control(mut v, true), .Update) }
+                else { v.button_box("update", "Update", .Fixed(62.0), .Fixed(26.0), control(mut v, false), .Update) }
+            }
         }
         v.row("layout", ui.Box { w: .Fixed(190.0), style: v.style(ui.Style { bg: .Some(ink(SOLID, 1.0)), radius: 8.0, pad: ui.Insets.all(3.0) }) }) { mut v =>
             for mode in [false, true] {

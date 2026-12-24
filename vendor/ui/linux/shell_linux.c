@@ -2224,6 +2224,36 @@ uint64_t blood_ui_set_overlay_hits(uint64_t host, const ClipRect *rects, uint64_
 }
 
 uint64_t blood_ui_toggle_fullscreen(uint64_t host) { return blood_linux_toggle_fullscreen(host); }
+uint64_t blood_ui_server_decor(uint64_t host) {
+    BORROW_SHELL(s, host);
+    if (!s || s->dead) return 0;
+    if (s->kind == UI_SURFACE_WAYLAND) return s->ssd ? 1u : 0u;
+    return 1u; // X11 window managers decorate; headless recordings stay clean
+}
+uint64_t blood_ui_minimize(uint64_t host) {
+    BORROW_SHELL(s, host);
+    if (!s || s->dead) return 0;
+    if (s->kind == UI_SURFACE_WAYLAND) return wayland_minimize(s);
+    return 0;
+}
+uint64_t blood_ui_toggle_maximize(uint64_t host) {
+    BORROW_SHELL(s, host);
+    if (!s || s->dead) return 0;
+    if (s->kind == UI_SURFACE_WAYLAND) return wayland_toggle_maximize(s);
+    return 0;
+}
+uint64_t blood_ui_begin_move(uint64_t host) {
+    BORROW_SHELL(s, host);
+    if (!s || s->dead) return 0;
+    if (s->kind == UI_SURFACE_WAYLAND) return wayland_begin_move(s);
+    return 0;
+}
+uint64_t blood_ui_begin_resize(uint64_t host, uint64_t edges) {
+    BORROW_SHELL(s, host);
+    if (!s || s->dead) return 0;
+    if (s->kind == UI_SURFACE_WAYLAND) return wayland_begin_resize(s, (uint32_t)edges);
+    return 0;
+}
 uint64_t blood_ui_post_event(uint64_t host, uint64_t kind, uint64_t mods, int64_t a, int64_t b) {
     return blood_linux_post_event(host, kind, mods, a, b);
 }
@@ -2696,6 +2726,11 @@ uint64_t blood_ui_set_overlay_hits(uint64_t host, const ClipRect *rects, uint64_
     (void)host; (void)rects; (void)rects_len; (void)blocking_len; errno = ENOSYS; return 0uLL;
 }
 uint64_t blood_ui_toggle_fullscreen(uint64_t host) { return blood_linux_toggle_fullscreen(host); }
+uint64_t blood_ui_server_decor(uint64_t host) { (void)host; return 1u; }
+uint64_t blood_ui_minimize(uint64_t host) { (void)host; return 0u; }
+uint64_t blood_ui_toggle_maximize(uint64_t host) { (void)host; return 0u; }
+uint64_t blood_ui_begin_move(uint64_t host) { (void)host; return 0u; }
+uint64_t blood_ui_begin_resize(uint64_t host, uint64_t edges) { (void)host; (void)edges; return 0u; }
 uint64_t blood_ui_post_event(uint64_t host, uint64_t kind, uint64_t mods, int64_t a, int64_t b) {
     return blood_linux_post_event(host, kind, mods, a, b);
 }

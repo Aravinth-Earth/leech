@@ -565,7 +565,10 @@ static void ptr_motion(void *d, struct wl_pointer *p, uint32_t t, wl_fixed_t x, 
 static void ptr_button(void *d, struct wl_pointer *p, uint32_t ser, uint32_t t, uint32_t button, uint32_t state) {
     (void)p; (void)t;
     LinuxShell *s = d;
-    if (state == WL_POINTER_BUTTON_STATE_PRESSED) wl_clip_set_serial(s, ser);
+    if (state == WL_POINTER_BUTTON_STATE_PRESSED) {
+        s->input_serial = ser;
+        wl_clip_set_serial(s, ser);
+    }
     if (button == 0x110u) {
         s->ptr_down = state == WL_POINTER_BUTTON_STATE_PRESSED;
         push_point(s, s->ptr_down ? EV_DOWN : EV_UP, xkb_mods(s->xkb_st), s->ptr_x, s->ptr_y);
@@ -715,9 +718,11 @@ static void top_configure(void *d, struct xdg_toplevel *t, int32_t w, int32_t h,
     s->pending_w = w;
     s->pending_h = h;
     s->pending_full = false;
+    s->pending_max = false;
     const uint32_t *st;
     wl_array_for_each(st, states) {
         if (*st == XDG_TOPLEVEL_STATE_FULLSCREEN) s->pending_full = true;
+        else if (*st == XDG_TOPLEVEL_STATE_MAXIMIZED) s->pending_max = true;
     }
 }
 static void top_close(void *d, struct xdg_toplevel *t) {
@@ -735,6 +740,7 @@ static void surf_configure(void *d, struct xdg_surface *xs, uint32_t ser) {
     LinuxShell *s = d;
     xdg_surface_ack_configure(xs, ser);
     s->fullscreen = s->pending_full;
+    s->maximized = s->pending_max;
     s->configured = true;
     if (s->pending_w > 0 && s->pending_h > 0) {
         set_size(s, wayland_points(s, s->pending_w), wayland_points(s, s->pending_h));
@@ -831,7 +837,11 @@ static const struct zwp_text_input_v3_listener ti_l = {
 };
 #endif
 
-static void deco_configure(void *d, struct zxdg_toplevel_decoration_v1 *deco, uint32_t mode) { (void)d; (void)deco; (void)mode; }
+static void deco_configure(void *d, struct zxdg_toplevel_decoration_v1 *deco, uint32_t mode) {
+    (void)deco;
+    LinuxShell *s = d;
+    if (s) s->ssd = (mode == ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);
+}
 static const struct zxdg_toplevel_decoration_v1_listener deco_l = { .configure = deco_configure };
 
 static void layer_configure(void *data, struct zwlr_layer_surface_v1 *surface,
@@ -1246,6 +1256,35 @@ UI_LINUX_INTERNAL uint64_t wayland_toggle_fullscreen(LinuxShell *s) {
     if (!s->xdg_top) return 0;
     if (s->fullscreen) xdg_toplevel_unset_fullscreen(s->xdg_top);
     else xdg_toplevel_set_fullscreen(s->xdg_top, NULL);
+    wl_display_flush(s->wl_dpy);
+    return 1;
+}
+
+UI_LINUX_INTERNAL uint64_t wayland_minimize(LinuxShell *s) {
+    if (!s || !s->xdg_top) return 0;
+    xdg_toplevel_set_minimized(s->xdg_top);
+    wl_display_flush(s->wl_dpy);
+    return 1;
+}
+
+UI_LINUX_INTERNAL uint64_t wayland_toggle_maximize(LinuxShell *s) {
+    if (!s || !s->xdg_top) return 0;
+    if (s->maximized) xdg_toplevel_unset_maximized(s->xdg_top);
+    else xdg_toplevel_set_maximized(s->xdg_top);
+    wl_display_flush(s->wl_dpy);
+    return 1;
+}
+
+UI_LINUX_INTERNAL uint64_t wayland_begin_move(LinuxShell *s) {
+    if (!s || !s->xdg_top || !s->wl_seat || s->input_serial == 0u) return 0;
+    xdg_toplevel_move(s->xdg_top, s->wl_seat, s->input_serial);
+    wl_display_flush(s->wl_dpy);
+    return 1;
+}
+
+UI_LINUX_INTERNAL uint64_t wayland_begin_resize(LinuxShell *s, uint32_t edges) {
+    if (!s || !s->xdg_top || !s->wl_seat || s->input_serial == 0u) return 0;
+    xdg_toplevel_resize(s->xdg_top, s->wl_seat, s->input_serial, edges);
     wl_display_flush(s->wl_dpy);
     return 1;
 }
