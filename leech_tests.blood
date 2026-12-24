@@ -13,6 +13,18 @@ test "a build folder counts only next to the file that can rebuild it" {
     assert classify("app", "work", "me", CMAKE_CACHE | GIT, 0, true) is .None // built in the source folder
 }
 
+test "Cargo aliases require known insensitive parent directory metadata" {
+    let aliases = CARGO | WIN_CARGO_TARGET
+    assert win_cargo_alias_marks(aliases, false, 0) == aliases
+    assert win_cargo_alias_marks(WIN_CARGO_TARGET, true, 0) == WIN_CARGO_TARGET
+    assert win_cargo_alias_marks(WIN_CARGO_TARGET, false, 0) == 0
+    assert win_cargo_alias_marks(aliases, true, 1) == 0 // case sensitive
+    assert win_cargo_alias_marks(aliases, true, NONE) == 0 // query unavailable
+    assert classify("TARGET", "app", "", 0, aliases, true) == Option.Some(Kind.Rust)
+    assert classify("TARGET", "app", "", 0, CARGO, true) is .None
+    assert classify("TARGET", "app", "", 0, aliases, false) is .None
+}
+
 test "a node_modules that belongs to an installed program is left alone" {
     assert classify("node_modules", "some.extension-1.2.0", "extensions", 0, PACKAGE, false) is .None
     assert !holds_projects("Slack.app", 0, true)

@@ -41,6 +41,23 @@ $checkout = (New-Item -Type Directory -Path "$sample/feature").FullName
 [IO.File]::WriteAllText("$checkout/.git", 'gitdir: C:\example\.git\worktrees\feature')
 Invoke-LeechTest '--time' "$ir/worktree.txt"
 if ((Get-Content "$ir/worktree.txt" -Raw) -notmatch '1 linked worktrees') { throw 'Worktree not recognized' }
+# Cargo aliases belong to the containing directory, not to the volume or the scan root.
+& {
+    $sample = Join-Path $ir ("leech-cargo-case-" + [guid]::NewGuid())
+    foreach ($row in @(@('canonical','Cargo.toml','target',1), @('manifest','CARGO.TOML','target',2),
+                       @('output','Cargo.toml','TARGET',4), @('both','CaRgO.ToMl','TaRgEt',8),
+                       @('directory','CARGO.TOML','target',16), @('not-manifest','Cargo.toml','TARGET',32))) {
+        $project = Join-Path $sample $row[0]
+        $target = (New-Item -ItemType Directory -Path "$project/$($row[2])" -Force).FullName
+        if ($row[3] -ge 16) { $null = New-Item -ItemType Directory -Path "$project/$($row[1])" }
+        else { [IO.File]::WriteAllText("$project/$($row[1])", '[package]') }
+        [IO.File]::WriteAllBytes("$target/object", [byte[]]::new($row[3]))
+    }
+    if (![IO.File]::Exists("$sample/manifest/Cargo.toml") -or ![IO.Directory]::Exists("$sample/output/target")) { throw 'This smoke needs an ordinary case-insensitive directory' }
+    Invoke-LeechTest '--time' "$ir/cargo-case.txt"
+    if ((Get-Content "$ir/cargo-case.txt" -Raw) -notmatch '(?m)^\s*15 B\t4\tRust builds\s*$') { throw 'Cargo name case or manifest type changed the scan totals' }
+}
+
 # Use the software Direct3D adapter on runners without a physical GPU.
 $env:BLOOD_UI_FORCE_WARP = '1'
 [IO.File]::WriteAllBytes("$sample/video.bin", [byte[]]::new(3000000))

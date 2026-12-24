@@ -20,6 +20,25 @@ priv fn win_time(high: u32, low: u32) -> u32 {
 /// Skip reparse points, offline items and cloud placeholders that require a recall.
 priv fn win_skip(attrs: u32) -> bool { (attrs & 0x0044_1400) != 0 }
 
+@repr(C) priv struct WinCaseInfo { flags: u32 = NONE }
+
+/// FileCaseSensitiveInfo is per containing directory. Failure keeps exact-name behavior.
+priv fn win_case_flags(path: [u16]) -> u32 needs { Folder } {
+    if std.os.target_os() != 2 { return NONE }
+    // READ_ATTRIBUTES, share all, OPEN_EXISTING, BACKUP_SEMANTICS | OPEN_REPARSE_POINT.
+    let h = Folder.open_dir(path, 0x80, 7, 0, 3, 0x0220_0000, 0)
+    if h == 0xFFFF_FFFF_FFFF_FFFF { return NONE }
+    defer { let _ = Folder.close_dir(h) }
+    let info = WinCaseInfo {}
+    if Folder.case_info(h, 23, mut info, 4) == 0 { return NONE }
+    info.flags
+}
+
+priv fn win_cargo_alias_marks(aliases: u16, cargo_file: bool, flags: u32) -> u16 {
+    if flags != 0 { return 0 }
+    if cargo_file || (aliases & CARGO) != 0 { aliases } else { 0 }
+}
+
 fn Scan.list_windows(s: Scan, job: Work, mut me: Listed, mut mine: Vec<Work>, mut out: Batch) needs { std.os.Libc, Folder } {
     if std.os.target_os() != 2 { return }
     let folder = std.text.from_utf8_lossy(job.path.view_of())
@@ -35,6 +54,7 @@ fn Scan.list_windows(s: Scan, job: Work, mut me: Listed, mut mine: Vec<Work>, mu
     let handle = Folder.first(pattern.view_of(), mut data)
     if handle == 0xFFFF_FFFF_FFFF_FFFF { me.denied = Folder.last_error() != 2; return }
     defer { let _ = Folder.close_find(handle) }
+    let aliases: u16 = 0
     loop {
         if s.stop.load(.Acquire) { break }
         if !win_skip(data.attrs) {
@@ -45,6 +65,7 @@ fn Scan.list_windows(s: Scan, job: Work, mut me: Listed, mut mine: Vec<Work>, mu
                 let mark = mark_of(name)
                 me.marks = me.marks | (if mark == CARGO && (data.attrs & 16) != 0 { CARGO_TOML_DIR } else { mark })
                 if (data.attrs & 16) != 0 {
+                    if ascii_name(name, "target") && name != "target" { aliases = aliases | WIN_CARGO_TARGET }
                     let id = s.next_id.fetch_add(1, .Relaxed)
                     out.add_kid(id, name, true, 0, 0)
                     let path = std.bytes.Bytes.with_capacity(prefix.len() + name.len())
@@ -52,6 +73,7 @@ fn Scan.list_windows(s: Scan, job: Work, mut me: Listed, mut mine: Vec<Work>, mu
                     path.push_str(name)
                     mine.push(Work { id, path })
                 } else {
+                    if mark != CARGO && ascii_name(name, "cargo.toml") { aliases = aliases | CARGO }
                     if mark == GIT {
                         try {
                             let dir = std.os.DirFd.open_path_bytes(job.path.view_of(), false)?
@@ -71,6 +93,9 @@ fn Scan.list_windows(s: Scan, job: Work, mut me: Listed, mut mine: Vec<Work>, mu
         }
         if Folder.next_file(handle, mut data) == 0 { me.denied = me.denied || Folder.last_error() != 18; break }
         continue()
+    }
+    if aliases != 0 && !me.denied && !s.stop.load(.Acquire) {
+        me.marks = me.marks | win_cargo_alias_marks(aliases, (me.marks & CARGO) != 0, win_case_flags(wide.view_of()))
     }
 }
 
