@@ -163,22 +163,18 @@ pub fn Disk.finish(mut d: Disk) {
         let i = n - k
         if d.nodes[i].role == BLOAT || d.nodes[i].role == UNSEEN { continue }
         let p = d.nodes[i].parent.to_u64()
+        // Propagate checkout markers only inside the enclosing cache.
+        if (d.nodes[p].role == INSIDE || d.nodes[p].role == BLOAT) && (d.nodes[i].marks & GIT) != 0 {
+            d.nodes[p].marks = d.nodes[p].marks | GIT
+        }
         d.nodes[p].newest = std.num.max(d.nodes[p].newest, d.nodes[i].newest)
     }
-    // A cache containing a worktree is not safe to offer for cleanup.
-    if !d.trees.is_empty() {
-        let protected = std.Set.new<u32>()
-        for node in d.trees {
-            let at = node
-            while at != 0 {
-                at = d.parent(at)
-                if d.nodes[at.to_u64()].role == BLOAT { let _ = protected.insert(at) }
-            }
-        }
-        let items = std.mem.replace(mut d.items, [])
-        for item in items { if !protected.contains(item.node) { d.items.push(item) } }
-        for node in d.trees { d.items.push(Item { node, kind: .Tree }) }
+    // Protect both ordinary checkouts and linked worktrees inside caches.
+    let candidates = std.mem.replace(mut d.items, [])
+    for item in candidates {
+        if (d.nodes[item.node.to_u64()].marks & GIT) == 0 { d.items.push(item) }
     }
+    for node in d.trees { d.items.push(Item { node, kind: .Tree }) }
     for it in mut d.items {
         let own = d.nodes[it.node.to_u64()]
         it.touched = if it.kind.in_project() { std.num.max(own.newest, d.nodes[own.parent.to_u64()].newest) } else { own.newest }
