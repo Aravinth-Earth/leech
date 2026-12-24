@@ -628,3 +628,43 @@ test "compact checkboxes, review and confirmation queue each folder once and rep
     assert !a.busy && a.note.contains("1 failed") && a.bulk.nodes.is_empty()
     assert a.drained == 25_000_000 && a.disk.bytes(5) == 20_000_000 && a.results.len() == 4
 }
+
+test "a chosen folder starts a new scan from its root" {
+    let a = App { disk: Disk.new("/x", 0), place: "~", home: "/home/me" }
+    a.disk.merge(one(0, 1, 0))
+    a.picked = .Some(1)
+    a.begin_scan("/home/me/work", Space { total: 100, free: 40 })
+    assert a.disk.root == "/home/me/work" && a.place == "~/work" && !a.whole
+    assert a.space.free == 40 && a.focus == 0 && a.picked.is_none() && a.reading && a.busy
+    assert a.jobs.len() == 1 && a.jobs[0] is .Scan
+    let space = a.space
+    a.begin_scan("/", space)
+    assert a.whole && a.place == "/" && a.disk.root == "/"
+}
+
+test "a cancelled folder pick leaves the current scan alone" {
+    let a = with_item(.Node)
+    a.busy = true
+    a.take(.Chosen { path: "", space: Space {}, problem: "" })
+    assert !a.busy && a.place == "/x" && a.disk.bytes(0) > 0
+    a.busy = true
+    a.take(.Chosen { path: "", space: Space {}, problem: "No folder dialog found." })
+    assert !a.busy && a.note == "No folder dialog found."
+}
+
+test "Open, Home and Computer queue the right job" {
+    let a = App { disk: Disk.new("/x", 0), place: "~", home: "/home/me" }
+    a.act(.OpenFolder)
+    assert a.busy && a.jobs.len() == 1 && a.jobs[0] is .Choose
+    a.busy = false
+    a.jobs.clear()
+    a.act(.Home)
+    assert a.jobs.len() == 1 && a.jobs[0] is .Switch { path: "/home/me" }
+    a.busy = false
+    a.jobs.clear()
+    a.act(.Computer)
+    assert a.jobs.len() == 1 && a.jobs[0] is .Switch { path: "/" }
+    let no_home = App { disk: Disk.new("/x", 0), place: "/" }
+    no_home.act(.Home)
+    assert no_home.jobs.is_empty()
+}

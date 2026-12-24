@@ -52,6 +52,11 @@ The UI library is vendored under `vendor/ui`; this fork adds custom WGSL materia
 
 - Click **This Computer** (`This Mac` on macOS) to clear the file trace and return to the root. Drag the 3D map to turn it.
 
+- On Linux, **Open…** asks the desktop (zenity, kdialog or yad) for another folder and starts a new scan
+  there; **Home** and **This Computer** switch to `$HOME` and `/` in one click. The same launcher entry
+  (`packaging/install-desktop.sh`) puts Leech in the application menu with *Scan Home* and
+  *Scan This Computer* actions, and accepts a folder as its first argument (`leech ~/projects`).
+
 **Check each path before you move it.** Leech uses file and folder names to identify cleanup candidates. A match can still contain files you need. The confirmation moves the selected folders to the desktop Trash. Each move can succeed or fail independently. Leech never empties the Trash. The size estimate can differ from the space you recover.
 
 ## Git worktrees
