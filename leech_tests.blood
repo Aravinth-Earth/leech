@@ -82,6 +82,22 @@ test "folders that arrive before their parent wait for it" {
     assert d.path(2) == "/x/f1/f2"
 }
 
+test "skipped mounts and cloud entries protect ancestor caches without counting as denied" {
+    for entry in [Entry { end: 0, dir: true, mounted: true }, Entry { end: 0, dir: true, flags: DATALESS }, Entry { end: 0, regular: true, flags: DATALESS }] {
+        let d = Disk.new("/x", 0)
+        let child = one(2, NONE, 7)
+        child.listed[0].skipped = skip_entry(entry)
+        d.merge(move child)
+        let cache = one(1, 2, 10)
+        cache.listed[0].marks = CACHE_TAG
+        d.merge(move cache)
+        d.merge(one(0, 1, 100))
+        d.finish()
+        assert d.denied == 0 && d.bytes(1) == 17
+        assert d.items.is_empty() && !d.can_trash(1)
+    }
+}
+
 test "a file that shares its blocks counts once" {
     let d = Disk.new("/x", 0)
     d.merge(one(0, 1, 0))
