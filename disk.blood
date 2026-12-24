@@ -1,7 +1,7 @@
 /// The tree of a disk with its bloat marked, complete or still growing.
 namespace leech
 
-@derive(Copy) pub struct FolderId { device: u32 = 0, ino: u64 = 0 }
+@derive(Copy) pub struct FolderId { device: u32 = 0, ino: u64 = 0, seconds: u32 = 0, nanos: u32 = 0 }
 
 @derive(Copy) pub struct Node {
     identity: FolderId = FolderId {}

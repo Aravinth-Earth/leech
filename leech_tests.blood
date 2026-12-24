@@ -638,8 +638,27 @@ test "cleanup checks the scanned directory identity before moving a path" {
         put("$root/.next/file")?
         let d = read_disk(root)
         assert d.items.len() == 1
-        let job = d.trash_job(d.items[0].node)
+        let single = App { place: root.clone(), disk: read_disk(root) }
+        single.act(.Pick(single.disk.items[0].node))
+        single.act(.Drain)
+        single.act(.Drain)
+        let job = single.jobs[0]
         let .Trash { path, identity, .. } = job else { assert false; return }
+        assert same_folder(path, identity)
+        assert !same_folder(path, FolderId {})
+        assert !same_folder(path, FolderId { device: identity.device + 1, ..identity })
+        assert !same_folder(path, FolderId { ino: identity.ino + 1, ..identity })
+        assert !same_folder(path, FolderId { nanos: identity.nanos + 1, ..identity })
+        let a = App { place: root.clone(), disk: move d }
+        let node = a.disk.items[0].node
+        a.act(.ToggleFolder(node))
+        a.act(.ReviewBulk)
+        a.act(.MoveBulk)
+        assert a.jobs[0] is .Trash { identity: bulk_id, .. } && same_folder(path, bulk_id)
+        put("$root/.next/new-file")?
+        assert !same_folder(path, identity)
+        let fresh = read_disk(root)
+        let identity = fresh.nodes[fresh.items[0].node.to_u64()].identity
         assert same_folder(path, identity)
         assert run_tool("/bin/mv", [path.clone(), "$root/previous"]) == ""
         assert !same_folder(path, identity)

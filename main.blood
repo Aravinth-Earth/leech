@@ -63,18 +63,17 @@ fn space_of(root: str) -> Space needs { Volume } {
 
 /// Compare the final path without following a replacement symlink. A pathname
 /// can still change between this check and the external Trash command.
-fn same_folder(path: str, identity: FolderId) -> bool needs { std.sys.Process } {
+fn same_folder(path: str, identity: FolderId) -> bool needs { std.os.Libc } {
     if identity.device == 0 || identity.ino == 0 { return false }
-    let cmd = std.sys.command("/usr/bin/stat")
-    for arg in ["-f", "%d:%i:%HT", path.clone()] { std.sys.arg(mut cmd, arg) }
-    try {
-        let out = std.sys.Process.run_status(cmd)?
-        out.status is .Code { code: 0 } && out.stdout.trim() == "${identity.device}:${identity.ino}:Directory"
-    } catch { std.sys.IoError { .. } => false }
+    let st = std.sys.zero_stat()
+    if std.os.lstat_code(path, mut st) != 0 || (std.sys.stat_mode(st) & 0xF000) != 0x4000 { return false }
+    let modified = std.sys.stat_mtime(st)
+    std.sys.stat_dev(st) == identity.device.to_u64() && std.sys.stat_ino(st) == identity.ino &&
+        modified.sec == identity.seconds.to_i64() && modified.nsec == identity.nanos.to_i64()
 }
 
 /// Runs the slow tools of macOS away from the window's thread.
-fn work_off(jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) needs { std.sys.Process, std.sys.Fs } {
+fn work_off(jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) needs { std.sys.Process, std.sys.Fs, std.os.Libc } {
     loop {
         let job = try { jobs.recv()? } catch { std.sync.ChannelClosed {} => return }
         match move job {

@@ -50,6 +50,7 @@ priv struct Entry {
     clones: u32 = 0
     bytes: u64 = 0
     modified: u32 = 0
+    nanos: u32 = 0
 }
 
 /// Decodes the entry at `at`: its length, five words that say which attributes follow, then those
@@ -70,7 +71,11 @@ priv fn entry_at(raw: [u8], at: u64) -> Entry {
     }
     if (common & 0x2) != 0 { e.device = std.bytes.load_u32_le(raw, q); q += 4 }
     if (common & 0x8) != 0 { let kind = std.bytes.load_u32_le(raw, q); e.regular = kind == 1; e.dir = kind == 2; q += 4 }
-    if (common & 0x400) != 0 { e.modified = std.num.clamp(std.bytes.load_u64_le(raw, q).to_i64(), 0, 0xFFFF_FFFF).to_u32(); q += 16 }
+    if (common & 0x400) != 0 {
+        e.modified = std.num.clamp(std.bytes.load_u64_le(raw, q).to_i64(), 0, 0xFFFF_FFFF).to_u32()
+        e.nanos = std.bytes.load_u32_le(raw, q + 8)
+        q += 16
+    }
     if (common & 0x4_0000) != 0 { e.flags = std.bytes.load_u32_le(raw, q); q += 4 }
     if (common & 0x200_0000) != 0 { e.ino = std.bytes.load_u64_le(raw, q); q += 8 }
     if (dir & 0x4) != 0 { e.mounted = std.bytes.load_u32_le(raw, q) != 0; q += 4 }
@@ -230,7 +235,7 @@ priv fn Scan.list(s: Scan, job: Work, mut buf: std.bytes.Bytes, mut mine: Vec<Wo
                     if e.mounted || (e.flags & DATALESS) != 0 { continue }
                     let id = s.next_id.fetch_add(1, .Relaxed)
                     out.add_kid(id, name, true, 0, 0)
-                    out.kids[out.kids.len() - 1].identity = FolderId { device: e.device, ino: e.ino }
+                    out.kids[out.kids.len() - 1].identity = FolderId { device: e.device, ino: e.ino, seconds: e.modified, nanos: e.nanos }
                     let path = std.bytes.Bytes.with_capacity(job.path.len() + name.len + 1)
                     path.push_bytes(job.path.view_of())
                     if path.len() > 1 { path.push_byte('/') }
