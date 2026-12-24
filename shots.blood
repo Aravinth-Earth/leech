@@ -97,8 +97,8 @@ fn render(move app: leech.App, move tape: Vec<Late>, from: f64, to: f64, speed: 
     let sh = ui.Window.open(W, H, "Leech", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless)
     if !sh.is_open() { return 3 }
     defer sh.close()
-    let _ = sh.font(leech.SERIF, leech.SERIF_FILE, 2)
-    if !leech.dress(sh) { std.sys.Stdio.eprintln("leech: the shaders do not compile"); return 6 }
+    leech.load_font(mut sh)
+    if std.os.target_os() != 2 && !leech.dress(sh) { std.sys.Stdio.eprintln("leech: the shaders do not compile"); return 6 }
     app.flow.enabled = leech.dress_flow(sh)
     if !app.flow.enabled && mode != "" { std.sys.Stdio.eprintln("leech: cutaway shader failed"); return 6 }
     let scene = ui.Scene.open<leech.Msg>(2048, W, H)

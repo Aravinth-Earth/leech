@@ -2,11 +2,15 @@
 namespace leech
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.os.Libc, Folder, ui.WindowHost, Skin, Volume, std.tasks.Tasks = std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, Folder, ui.WindowHost, Skin, Volume, std.tasks.Tasks = std.tasks.PoolTasks } {
         let args = std.os.args()
-        let home = std.sys.Env.var("HOME") ?? "/"
-        let root = if args.is_empty() { "/" } else { args[0].clone() }
-        if !root.starts_with("/") { root = std.path.normalize(std.path.join(std.sys.Env.var("PWD") ?? "/", root)) }
+        let win = std.os.target_os() == 2
+        let home = if win { std.text.replace(std.sys.Env.var("USERPROFILE") ?? "C:/", "\\", "/") } else { std.sys.Env.var("HOME") ?? "/" }
+        let root = if args.is_empty() { if win { home.clone() } else { "/" } } else { args[0].clone() }
+        if win {
+            let cwd = try { std.sys.cwd()? } catch { std.sys.IoError { .. } => home.clone() }
+            root = windows_root(root, cwd)
+        } else if !root.starts_with("/") { root = std.path.normalize(std.path.join(std.sys.Env.var("PWD") ?? "/", root)) }
         if !(std.sys.Fs.exists(root) ?? false) { std.sys.Stdio.eprintln("leech: $root does not exist"); return 1 }
         let now = seconds_now()
         let app = App { place: short_place(root, home), whole: root == "/", disk: Disk.new(real_root(root), now), space: space_of(root) }
@@ -36,6 +40,7 @@ fn real_root(root: str) -> str { if root == "/" && std.os.target_os() == 1 { "/S
 
 /// The path that other tools expect for a path on the data volume.
 fn usual_path(path: str) -> str needs { std.sys.Fs } {
+    if std.os.target_os() == 2 { return std.text.replace(path, "/", "\\") }
     let data = "/System/Volumes/Data"
     if !path.starts_with("$data/") { return path.clone() }
     let short = path[data.len()..path.len()].clone()
@@ -47,11 +52,18 @@ pub fn short_place(root: str, home: str) -> str {
 }
 
 extern service Volume {
-    fn statfs(path: std.ffi.CStr, @ptr mut out: [u8]) -> i32 = "statfs";
+    @target(os: "windows") fn free_space(@ptr path: [u16], mut avail: u64, mut total: u64, mut free: u64) -> i32 = "GetDiskFreeSpaceExW"
+    @target(os: "macos") fn statfs(path: std.ffi.CStr, @ptr mut out: [u8]) -> i32 = "statfs";
 }
 
 /// Reads block size, blocks and available blocks from `struct statfs` of macOS.
 fn space_of(root: str) -> Space needs { Volume } {
+    if std.os.target_os() == 2 {
+        let path = win_wide(root)
+        let (avail, total, free) = (0u64, 0u64, 0u64)
+        if Volume.free_space(path.view_of(), mut avail, mut total, mut free) == 0 { return Space {} }
+        return Space { total, free: avail }
+    }
     let raw = std.bytes.Bytes.zeroed(4096)
     let ok = provide { std.mem.Arena } {
         try { let path = std.ffi.CStr.from_str(root)?; let out: [u8] = raw.slice_mut(0, 4096); Volume.statfs(path, mut out) == 0 } catch { std.Malformed { .. } => false }
@@ -72,10 +84,14 @@ fn work_off(jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) needs 
                 let _ = results.try_send(.Checked { node, review })
             }
             .Trash { node, path } => {
-                let problem = run_tool("/usr/bin/trash", [usual_path(path)])
+                let problem = if std.os.target_os() == 2 { "Use File Explorer to review this folder." } else { run_tool("/usr/bin/trash", [usual_path(path)]) }
                 let _ = results.try_send(.Trashed { node, problem })
             }
-            .Reveal { path } => { let _ = run_tool("/usr/bin/open", ["-R", usual_path(path)]) }
+            .Reveal { path } => {
+                if std.os.target_os() == 2 {
+                    let _ = run_tool("C:\\Windows\\explorer.exe", ["/select,", usual_path(path)])
+                } else { let _ = run_tool("/usr/bin/open", ["-R", usual_path(path)]) }
+            }
         }
         continue()
     }
@@ -118,7 +134,7 @@ fn window(move app: App, jobs: std.sync.Channel<Job>, results: std.sync.Channel<
     let sh = ui.Window.open(w, h, "Leech", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard { unified_toolbar: true, min_w_pt: 900.0, min_h_pt: 640.0 })
     if !sh.is_open() { return 2 }
     defer sh.close()
-    let _ = sh.font(SERIF, SERIF_FILE, 2)
+    load_font(mut sh)
     let _ = dress(sh)
     app.flow.enabled = dress_flow(sh)
     let scene = ui.Scene.open<Msg>(2048, w, h)
@@ -173,4 +189,10 @@ fn turn(mut app: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, scan: Scan, j
         if !(kind is .Idle) { let _ = sh.present(mut scene, kind, scene.wants_frame() || moving) }
         continue()
     }
+}
+
+pub fn load_font(mut sh: ui.Window) needs { ui.WindowHost } {
+    if std.os.target_os() == 2 {
+        let _ = sh.font(SERIF, "C:/Windows/Fonts/georgia.ttf", 0)
+    } else { let _ = sh.font(SERIF, SERIF_FILE, 2) }
 }

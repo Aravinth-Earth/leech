@@ -296,7 +296,7 @@ pub fn Disk.item_at(d: Disk, node: u32) -> Option<u64> {
 }
 
 pub fn Disk.name(d: Disk, node: u32) -> str {
-    if node == 0 { return last_part(d.root) }
+    if node == 0 { return if d.root.ends_with("/") { d.root.clone() } else { last_part(d.root) } }
     let n = d.nodes[node.to_u64()]
     std.text.from_utf8_lossy(d.names.view_range(n.name_at.to_u64(), n.name_at.to_u64() + n.name_len.to_u64()))
 }
@@ -306,7 +306,11 @@ priv fn last_part(path: str) -> str {
     if parts.is_empty() { "" } else { parts[parts.len() - 1].clone() }
 }
 
-pub fn Disk.path(d: Disk, node: u32) -> str { "${d.root}${d.below(node)}" }
+pub fn Disk.path(d: Disk, node: u32) -> str {
+    if node == 0 { return d.root.clone() }
+    let below = d.below(node)
+    if d.root.ends_with("/") { "${d.root}${below[1..below.len()]}" } else { "${d.root}$below" }
+}
 
 /// The path of `node` below the root, with its leading slash.
 pub fn Disk.below(d: Disk, node: u32) -> str {

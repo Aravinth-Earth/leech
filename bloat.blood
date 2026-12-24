@@ -74,6 +74,8 @@ priv fn same(raw: [u8], want: str) -> bool {
 /// in the folder and next to it. `project` is false inside hidden folders, `Library` and app
 /// bundles, where a `node_modules` belongs to an installed program and cannot be built again.
 pub fn classify(name: str, parent: str, grand: str, own: u16, beside: u16, project: bool) -> Option<Kind> {
+    if name == "packages" && parent == ".nuget" || name == "_cacache" && parent == "npm-cache" { return .Some(.Packages) }
+    if name == "go-build" && parent == "Local" && grand == "AppData" { return .Some(.Go) }
     if project {
         if name == "node_modules" && (beside & PACKAGE) != 0 { return .Some(.Node) }
         if name == "target" && ((beside & CARGO) != 0 || (own & CACHE_TAG) != 0) { return .Some(.Rust) }
@@ -106,5 +108,6 @@ pub fn classify(name: str, parent: str, grand: str, own: u16, beside: u16, proje
 /// itself has lost its project, so what is in it cannot be installed again.
 priv fn holds_projects(name: str, own: u16, parent: bool) -> bool {
     if (own & GIT) != 0 { return true }
+    if std.os.target_os() == 2 && (name == "AppData" || name == "Windows" || name == "Program Files" || name == "Program Files (x86)" || name == "ProgramData") { return false }
     parent && !name.starts_with(".") && name != "Library" && name != "System" && name != "extensions" && name != "node_modules" && !name.ends_with(".app")
 }

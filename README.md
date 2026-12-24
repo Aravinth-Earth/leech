@@ -1,6 +1,6 @@
 # Leech 🩸
 
-A native macOS disk explorer built with [Blood](https://github.com/anomalyco/blood) and Metal.
+A native disk explorer built with [Blood](https://github.com/anomalyco/blood). Leech uses Metal on macOS and Direct3D 12 on Windows.
 
 ## Install with Homebrew
 
@@ -14,6 +14,16 @@ leech "$HOME"
 Pass a folder to limit the scan. Use `leech /` for **This Mac**. macOS can restrict access to some folders. Leech reports skipped folders. Press **⌘R** to rescan.
 
 The [Homebrew formula](https://github.com/cyriltovena/homebrew-tap) installs a prebuilt command with an ad hoc signature. The binary has no Apple notarization.
+
+## Windows preview
+
+Use Windows 10 or 11 on x64 with AVX2. Extract the Windows zip from [Releases](https://github.com/cyriltovena/leech/releases). Open **Leech.exe** to scan your user profile. The preview is unsigned. You can also drag a folder onto the executable or use PowerShell.
+
+```powershell
+.\Leech.exe "D:\Projects"
+```
+
+The Windows preview includes the live flat map, search, filters, worktree inspection and **Show in File Explorer**. It skips reparse points and offline placeholders. The sizes are logical file lengths, so sparse files and hard links can inflate totals. Review files in Explorer. Leech does not delete files on Windows. The 3D view and in-app Trash actions below are Mac features.
 
 ## Explore your disk
 
@@ -34,7 +44,17 @@ Leech draws the disk as it scans. Larger tiles use more space. Red shows folders
 
 Worktrees and individual large files are for inspection only. Run Git checks only on repositories you trust. Local checks use cached remote information. The optional GitHub check uses an authenticated `gh` CLI to look up the commit and pull requests on GitHub. Leech does not fetch, push or remove worktrees.
 
-## Build from source
+## Build for Windows
+
+Use Blood 0.0.20 on Linux or macOS to generate the Windows build files.
+
+```sh
+blood build leech.main --release --emit-ir --target x86_64-pc-windows-msvc -o ir-win
+```
+
+Copy the Blood distribution license and notices into that directory as shown in the [Windows workflow](.github/workflows/windows.yml). Transfer the directory and checkout to Windows. Run `./tools/windows.ps1` in PowerShell 7 with Clang, LLD and the Visual Studio C++ tools. The script builds the app and tests a scan and a Direct3D frame.
+
+## Build for macOS
 
 Use an Apple silicon Mac with macOS 15 or later, Xcode Command Line Tools 16.3 or later and [Blood](https://blood-lang.org). The project pins Blood 0.0.20 and the UI library revision.
 

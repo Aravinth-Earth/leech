@@ -1,7 +1,7 @@
 Package {
     name: "leech"
     entry: "leech.main"
-    ffi: Ffi { symbols: ["blood_mac_register_material", "getattrlistbulk", "statfs"] }
+    ffi: Ffi { symbols: ["blood_mac_register_material", "getattrlistbulk", "statfs", "GetFileAttributesW", "FindFirstFileW", "FindNextFileW", "FindClose", "GetLastError", "GetDiskFreeSpaceExW"] }
     toolchain: "0.0.20"
     deps: [
         // Custom shaders are newer than the last release of the UI library.

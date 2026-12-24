@@ -1,0 +1,112 @@
+/// Win32 enumerates sizes and times with the name, so no per-file stat is necessary.
+namespace leech
+
+fn windows_root(path: str, cwd: str) -> str {
+    let full = std.path.join_in(.Windows, cwd, path)
+    std.text.replace(std.path.normalize_in(.Windows, full), "\\", "/")
+}
+
+priv fn win_wide(path: str) -> Vec<u16> {
+    let units = std.utf16.utf8_to_utf16(std.text.replace(path, "/", "\\"))
+    units.push(0)
+    move units
+}
+
+priv fn win_time(high: u32, low: u32) -> u32 {
+    let ticks = (high.to_u64() << 32) | low.to_u64()
+    std.num.min((ticks / 10_000_000).saturating_sub(11_644_473_600), 0xFFFF_FFFF).to_u32()
+}
+
+/// Skip reparse points, offline items and cloud placeholders that require a recall.
+priv fn win_skip(attrs: u32) -> bool { (attrs & 0x0044_1400) != 0 }
+
+fn Scan.list_windows(s: Scan, job: Work, mut me: Listed, mut mine: Vec<Work>, mut out: Batch) needs { std.os.Libc, Folder } {
+    if std.os.target_os() != 2 { return }
+    let folder = std.text.from_utf8_lossy(job.path.view_of())
+    let wide = win_wide(folder)
+    if win_skip(Folder.attributes(wide.view_of())) { me.denied = true; return }
+    let prefix = if folder.ends_with("/") { folder.clone() } else { "$folder/" }
+    let pattern = win_wide("$prefix*")
+    let data = std.sys.WinFindDataW {
+        attrs: 0, creation_lo: 0, creation_hi: 0, access_lo: 0, access_hi: 0
+        write_lo: 0, write_hi: 0, size_hi: 0, size_lo: 0, reserved0: 0, reserved1: 0
+        file_name: [0u16; 260], alt_file_name: [0u16; 14]
+    }
+    let handle = Folder.first(pattern.view_of(), mut data)
+    if handle == 0xFFFF_FFFF_FFFF_FFFF { me.denied = Folder.last_error() != 2; return }
+    defer { let _ = Folder.close_find(handle) }
+    loop {
+        if s.stop.load(.Acquire) { break }
+        if !win_skip(data.attrs) {
+            let n: u64 = 0
+            while n < 260 && data.file_name[n] != 0 { n += 1 }
+            let name = try { std.utf16.utf16_to_utf8_strict(data.file_name[0..n])? } catch { std.Malformed { .. } => { me.denied = true; "" } }
+            if name != "" && name != "." && name != ".." && name != "$$Recycle.Bin" && name != "System Volume Information" {
+                let mark = mark_of(name)
+                me.marks = me.marks | mark
+                if (data.attrs & 16) != 0 {
+                    let id = s.next_id.fetch_add(1, .Relaxed)
+                    out.add_kid(id, name, true, 0, 0)
+                    let path = std.bytes.Bytes.with_capacity(prefix.len() + name.len())
+                    path.push_str(prefix)
+                    path.push_str(name)
+                    mine.push(Work { id, path })
+                } else {
+                    if mark == GIT {
+                        try {
+                            let dir = std.os.DirFd.open_path_bytes(job.path.view_of(), false)?
+                            defer std.os.DirFd.close_quiet(move dir)
+                            if linked_tree(dir) { me.marks = me.marks | LINKED }
+                        } catch { std.os.Errno { .. } => me.denied = true }
+                    }
+                    let size = (data.size_hi.to_u64() << 32) | data.size_lo.to_u64()
+                    let modified = win_time(data.write_hi, data.write_lo)
+                    me.files += 1
+                    me.newest = std.num.max(me.newest, modified)
+                    if size < BIG_FILE { me.loose += size } else {
+                        out.add_kid(s.next_id.fetch_add(1, .Relaxed), name, false, size, modified)
+                    }
+                }
+            }
+        }
+        if Folder.next_file(handle, mut data) == 0 { me.denied = Folder.last_error() != 18; break }
+        continue()
+    }
+}
+
+/// Direct3D has no Metal material slots. Draw the same spring and wave state with ordinary quads.
+fn windows_cell(mut v: ui.View<Msg>, c: Cell, r: ui.Rect, alpha: f32, hot: bool) {
+    let edge = if hot { 0xffc7ba } else if c.level > 0.0 { 0xb63b46 } else { 0x503b42 }
+    let _ = v.paint_rect(ui.PaintRect { at: r, radius: 4.0, fill: ink(if hot { 0x53303b } else { 0x281e24 }, alpha), border_w: 1.0, border_color: ink(edge, alpha) })
+    if c.group || c.level <= 0.0 || r.w < 3.0 || r.h < 3.0 { return }
+    let h = r.h - 2.0
+    let amount = std.num.clamp(c.level * h - air(h), 1.0, h)
+    let cols: u64 = if r.w > 44.0 && h > 32.0 && (c.stir > 0.0 || c.wave[0] != 0.0) { 40 } else { 1 }
+    let width = (r.w - 2.0) / cols.to_f32()
+    for i in 0..cols {
+        let x = r.x + 1.0 + width * i.to_f32()
+        let depth = amount
+        if cols > 1 {
+            let t = (i.to_f32() + 0.5) * 3.14159265 / cols.to_f32()
+            for n in 0..3u64 { depth += c.wave[n] * std.f32.cos(t * (n + 1).to_f32()) }
+            depth = std.num.clamp(depth, 1.0, h)
+        }
+        let y = r.y + r.h - depth - 1.0
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, y, width, depth), fill: ink(if hot { 0xd61731 } else { 0x9c1025 }, alpha) })
+        if depth > 4.0 {
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, y, width, 2.0), fill: ink(0xff6655, alpha) })
+        }
+    }
+}
+
+/// A cross section of the drop for each row, filled to the share of the scan under review.
+fn windows_drop(mut v: ui.View<Msg>, x: f32, y: f32, size: f32, level: f32) {
+    let rows = size.to_u64()
+    for i in 0..rows {
+        let t = (i.to_f32() + 0.5) / size
+        let u = (t - 0.65) / 0.35
+        let radius = if t < 0.50 { 0.63 * t } else { 0.35 * std.f32.sqrt(std.num.max(0.0, 1.0 - u * u)) }
+        let color = if t < 1.0 - level { 0x541326 } else if t < 1.025 - level { 0xff8a66 } else if t < 0.73 { 0xf12239 } else { 0xbf0a25 }
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x + (0.5 - radius) * size, y + i.to_f32(), 2.0 * radius * size, 1.0), fill: ink(color, 1.0) })
+    }
+}

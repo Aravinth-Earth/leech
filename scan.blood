@@ -30,7 +30,12 @@ priv const OPTIONS: u64 = 0x21
 
 /// Lists a folder with sizes and times, hundreds of entries per call.
 pub shareable extern service Folder {
-    priv fn read_some(fd: i32, mut want: Want, mut out: [u8], options: u64) -> i32 fails { std.os.Errno } = "getattrlistbulk"
+    @target(os: "windows") priv fn attributes(@ptr path: [u16]) -> u32 = "GetFileAttributesW"
+    @target(os: "windows") priv fn first(@ptr path: [u16], mut data: std.sys.WinFindDataW) -> u64 = "FindFirstFileW"
+    @target(os: "windows") priv fn next_file(handle: u64, mut data: std.sys.WinFindDataW) -> i32 = "FindNextFileW"
+    @target(os: "windows") priv fn close_find(handle: u64) -> i32 = "FindClose"
+    @target(os: "windows") priv fn last_error() -> u32 = "GetLastError"
+    @target(os: "macos") priv fn read_some(fd: i32, mut want: Want, mut out: [u8], options: u64) -> i32 fails { std.os.Errno } = "getattrlistbulk"
 }
 
 /// One entry of a folder. Its name is `raw[name_at..name_end]`.
@@ -207,6 +212,18 @@ priv fn Scan.send(s: Scan, mut out: Batch) {
 /// Lists one folder into `out` and puts its subfolders on `mine`.
 priv fn Scan.list(s: Scan, job: Work, mut buf: std.bytes.Bytes, mut mine: Vec<Work>, mut out: Batch) needs { std.os.Libc, Folder } {
     let me = Listed { id: job.id, loose: 0, files: 0, newest: 0, marks: 0, kids_at: out.kids.len().to_u32(), links_at: out.links.len().to_u32() }
+    if std.os.target_os() == 2 {
+        s.list_windows(job, mut me, mut mine, mut out)
+    } else {
+        s.list_mac(job, mut buf, mut me, mut mine, mut out)
+    }
+    me.kids_end = out.kids.len().to_u32()
+    me.links_end = out.links.len().to_u32()
+    out.listed.push(me)
+}
+
+priv fn Scan.list_mac(s: Scan, job: Work, mut buf: std.bytes.Bytes, mut me: Listed, mut mine: Vec<Work>, mut out: Batch) needs { std.os.Libc, Folder } {
+    if std.os.target_os() != 1 { return }
     try {
         let dir = std.os.DirFd.open_path_bytes(job.path.view_of(), false)?
         defer std.os.DirFd.close_quiet(move dir)
@@ -249,9 +266,6 @@ priv fn Scan.list(s: Scan, job: Work, mut buf: std.bytes.Bytes, mut mine: Vec<Wo
             }
         }
     } catch { std.os.Errno { .. } => me.denied = true }
-    me.kids_end = out.kids.len().to_u32()
-    me.links_end = out.links.len().to_u32()
-    out.listed.push(me)
 }
 
 fn Batch.add_kid(mut b: Batch, id: u32, name: [u8], dir: bool, bytes: u64, newest: u32) {
@@ -265,12 +279,12 @@ fn Batch.add_kid(mut b: Batch, id: u32, name: [u8], dir: bool, bytes: u64, newes
 priv const LINKED: u16 = 1024
 priv fn linked_tree(dir: std.os.DirFd) -> bool needs { std.os.Libc } {
     try {
-        let file = dir.open_at_bytes(".git", std.os.o_nofollow() | 4, 0)? // Darwin O_NONBLOCK
+        let file = dir.open_at_bytes(".git", std.os.o_nofollow() | (if std.os.target_os() == 1 { 4 } else { 0 }), 0)? // Darwin O_NONBLOCK
         defer std.os.close_quiet(move file)
         let bytes = std.bytes.Bytes.zeroed(4096)
         let n = { let buf: [u8] = bytes.slice_mut(0, 4096); file.read(mut buf)? }
         let line = std.text.from_utf8_lossy(bytes.view_range(0, n)).trim()
-        let parts = line.split("/")
+        let parts = std.text.replace(line, "\\", "/").split("/")
         line.starts_with("gitdir: ") && parts.len() >= 3 && parts[parts.len() - 2] == "worktrees" && !line.contains("\n")
     } catch { std.os.Errno { .. } => false }
 }

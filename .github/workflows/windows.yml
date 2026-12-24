@@ -1,0 +1,58 @@
+name: Windows preview
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '*.blood'
+      - package.lock
+      - tools/windows.ps1
+      - .github/workflows/windows.yml
+
+permissions:
+  contents: read
+
+jobs:
+  compile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile Leech with Blood for Windows
+        run: |
+          set -eu
+          compiler="$RUNNER_TEMP/blood"
+          mkdir "$compiler"
+          curl -fsSL --retry 3 https://github.com/anomalyco/blood/releases/download/v0.0.20/blood-0.0.20-linux-x86_64.tar.gz -o "$compiler/dist.tgz"
+          echo "84c56ebaf9043debfb346ecb1e1463bfe58f95ad533884f2b26b890d7d7d91c7  $compiler/dist.tgz" | sha256sum -c -
+          tar xzf "$compiler/dist.tgz" -C "$compiler"
+          export BLOOD_STD_STORE="$compiler/std-store"
+          "$compiler/blood" build leech.main --release --emit-ir --target x86_64-pc-windows-msvc -o ir-win
+          cp "$compiler"/{LICENSE,THIRD-PARTY-NOTICES.md,UNICODE-LICENSE.txt} ir-win/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-ir
+          path: ir-win/
+          retention-days: 1
+
+  windows:
+    needs: compile
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-ir
+          path: ir-win
+      - name: Link and test Leech on Windows x64
+        shell: pwsh
+        run: ./tools/windows.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: leech-windows-x64
+          path: dist/
+          if-no-files-found: error

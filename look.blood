@@ -80,16 +80,17 @@ priv fn control(mut v: ui.View<Msg>, on: bool) -> ui.StyleId {
 }
 
 priv fn crumbs(a: App, mut v: ui.View<Msg>, w: f32) {
-    v.row("crumbs", ui.Box { h: .Fixed(TOP_H - 48.0), align: .Center, gap: 4.0, pad: ui.Insets { left: BUTTONS_W } }) { mut v =>
+    let buttons: f32 = if std.os.target_os() == 2 { 0.0 } else { BUTTONS_W }
+    v.row("crumbs", ui.Box { h: .Fixed(TOP_H - 48.0), align: .Center, gap: 4.0, pad: ui.Insets { left: buttons } }) { mut v =>
         let brand: f32 = if w > 720.0 { 135.0 } else { 94.0 }
-        let trail = w - BUTTONS_W - 80.0 - (if a.flow.enabled { 120.0 } else { 0.0 }) - brand - 4.0
+        let trail = w - buttons - 80.0 - (if a.flow.enabled { 120.0 } else { 0.0 }) - brand - 4.0
         v.stack("wordmark", ui.Box { w: .Fixed(brand), h: .Fixed(44.0) }) { mut v =>
             let wide = w > 720.0
             let s: f32 = if wide { 32.0 } else { 23.0 }
             if a.flow.enabled {
                 let _ = v.paint_rect(flow_mark(ui.Rect.new(-3.0, 22.0 - s * 0.5, s * 0.94, s), 0.0, 0.0, 0.0, -4.0, 0.0, 0.0, 0.0))
-            }
-            let _ = v.paint_text("Leech", ui.PaintText { at: ui.Rect.new(if a.flow.enabled { s } else { 0.0 }, if wide { 1.0 } else { 7.0 }, brand - s, s + 10.0), color: ink(BONE, 1.0), font: ui.Font.sized(s, SERIF) })
+            } else if std.os.target_os() == 2 { windows_drop(mut v, -3.0, 22.0 - s * 0.5, s, 1.0) }
+            let _ = v.paint_text("Leech", ui.PaintText { at: ui.Rect.new(if a.flow.enabled || std.os.target_os() == 2 { s } else { 0.0 }, if wide { 1.0 } else { 7.0 }, brand - s, s + 10.0), color: ink(BONE, 1.0), font: ui.Font.sized(s, SERIF) })
         }
         v.row("trail", ui.Box { w: .Fixed(trail), align: .Center, gap: 2.0, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
             path_links(a, mut v, trail)
@@ -184,9 +185,14 @@ priv fn vessels(a: App, mut v: ui.View<Msg>, cs: [Cell], from: ui.Rect, to: ui.R
         let r = carry(c.at, from, to)
         let k = alpha * c.seen
         if k < 0.01 || !on_map(r, full) { continue }
+        if std.os.target_os() == 2 {
+            windows_cell(mut v, c, r, k, a.hover == Option.Some(c.top) || a.picked == Option.Some(c.node))
+            continue
+        }
         let _ = v.paint_rect(vessel_mark(c, r, k, a.hover == Option.Some(c.top) && c.node != REST, a.picked == Option.Some(c.node), a.time))
     }
     for c in cs {
+        if std.os.target_os() == 2 { break }
         if c.group || c.level < 0.12 || c.at.w * c.at.h < 700.0 { continue }
         let r = carry(c.at, from, to)
         if !on_map(r, full) { continue }
@@ -194,6 +200,7 @@ priv fn vessels(a: App, mut v: ui.View<Msg>, cs: [Cell], from: ui.Rect, to: ui.R
         let _ = v.paint_rect(halo_mark(r, alpha * c.seen * (0.25 + 0.75 * std.num.min(c.level, 1.0)) * (0.30 + 0.70 * size), false))
     }
     for c in cs {
+        if std.os.target_os() == 2 { break }
         if a.picked == Option.Some(c.node) { let _ = v.paint_rect(halo_mark(carry(c.at, from, to), alpha * 0.6, true)) }
     }
     for c in cs {
@@ -308,9 +315,10 @@ priv fn panel(a: App, mut v: ui.View<Msg>) {
                 v.text("lead", lead, font(mut v, 13.0, ui.FACE_MEDIUM, 0.72))
                 v.text("total", size_text(a.shown.to_u64()), font(mut v, if a.shown >= 1.0e11 { 36.0 } else { 41.0 }, SERIF, 1.0))
             }
-            if a.flow.enabled {
+            if a.flow.enabled || std.os.target_os() == 2 {
                 v.stack("drop", ui.Box { w: .Fixed(drop), h: .Fixed(drop * 1.145) }) { mut v =>
                     let share = std.num.clamp(a.shown / std.num.max(1.0, d.bytes(a.focus).to_f64()), 0.0, 1.0)
+                    if std.os.target_os() == 2 { windows_drop(mut v, 0.0, 0.0, drop, share.to_f32()); return }
                     let _ = v.paint_rect(flow_mark(ui.Rect.new(0.0, 0.0, drop, drop * 1.145), if a.flow.open { a.flow.clock } else { a.time }, share.to_f32(), 0.0, -2.0, 0.0, 0.0, 0.0))
                 }
             }
@@ -622,7 +630,7 @@ priv fn card(a: App, d: Disk, node: u32, mut v: ui.View<Msg>, w: f32) {
                 let text = if a.reading { "Scanning…" } else if a.busy { "Moving…" } else if a.armed { "Confirm move to Trash" } else { "Move to Trash" }
                 v.button_box("drain", text, .Fixed(w - 34.0 - 84.0), .Fixed(34.0), red, .Drain)
             }
-            v.button_box("reveal", if can_trash { "Reveal" } else { "Show in Finder" }, .Fixed(if can_trash { 76.0 } else { w - 34.0 }), .Fixed(34.0), plain, .Reveal)
+            v.button_box("reveal", if can_trash { "Reveal" } else if std.os.target_os() == 2 { "Show in File Explorer" } else { "Show in Finder" }, .Fixed(if can_trash { 76.0 } else { w - 34.0 }), .Fixed(34.0), plain, .Reveal)
         }
     }
 }
