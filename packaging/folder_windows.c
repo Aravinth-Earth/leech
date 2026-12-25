@@ -8,8 +8,13 @@
 #include <stdint.h>
 #include <wchar.h>
 
+// Defined by the pinned Blood UI Windows backend.
+extern void *ui_win_hwnd_for_host(uint64_t host);
+
 // Empty start opens This PC. Return UTF-16 units, zero for Cancel, or -1 on error.
-int32_t leech_pick_folder(const wchar_t *start, wchar_t *out, uint64_t capacity) {
+int32_t leech_pick_folder(uint64_t host, const wchar_t *start, wchar_t *out, uint64_t capacity) {
+    HWND owner = ui_win_hwnd_for_host(host);
+    if (!owner) return -1;
     IFileOpenDialog *dialog = NULL;
     IShellItem *initial = NULL, *selected = NULL;
     PWSTR path = NULL;
@@ -28,7 +33,7 @@ int32_t leech_pick_folder(const wchar_t *start, wchar_t *out, uint64_t capacity)
     if (FAILED(hr) || FAILED(IFileOpenDialog_SetFolder(dialog, initial))) goto done;
     IFileOpenDialog_SetTitle(dialog, L"Choose a drive or folder to scan");
     IFileOpenDialog_SetOkButtonLabel(dialog, L"Scan");
-    hr = IFileOpenDialog_Show(dialog, GetActiveWindow());
+    hr = IFileOpenDialog_Show(dialog, owner);
     if (hr == HRESULT_FROM_WIN32(ERROR_CANCELLED)) result = 0;
     if (FAILED(hr) || FAILED(IFileOpenDialog_GetResult(dialog, &selected)) ||
         FAILED(IShellItem_GetDisplayName(selected, SIGDN_FILESYSPATH, &path))) goto done;

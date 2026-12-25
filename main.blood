@@ -326,7 +326,7 @@ fn turn(mut app: App, mut updates: UpdateFlow, mut sh: ui.Window, mut scene: ui.
             if j is .Scan { again = true }
             else if std.os.target_os() == 2 && j is .Browse { path } {
                 // The native dialog belongs to this window. Validate the result on the worker.
-                app.pick_windows(path, jobs)
+                app.pick_windows(sh.core.host_handle(), path, jobs)
                 scene.invalidate()
             } else { let _ = jobs.try_send(j.clone()) }
         }

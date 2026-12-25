@@ -104,8 +104,8 @@ try {
         do {
             Start-Sleep -Milliseconds 100
             $popup = [LeechTest.Native]::GetWindow($owner, 6) # GW_ENABLEDPOPUP
-        } while ((!$popup -or $popup -eq $owner) -and $timer.Elapsed.TotalSeconds -lt 15 -and !$app.HasExited)
-        if (!$popup -or $popup -eq $owner) {
+        } while (($popup -eq [IntPtr]::Zero -or $popup -eq $owner) -and $timer.Elapsed.TotalSeconds -lt 15 -and !$app.HasExited)
+        if ($popup -eq [IntPtr]::Zero -or $popup -eq $owner) {
             $labels = $window.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }
             throw "No picker for $name. Leech controls: $($labels -join ', ')"
         }

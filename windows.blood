@@ -162,12 +162,12 @@ fn windows_location(path: str) -> Navigation needs { Folder, Volume, std.sys.Clo
     .Ready { path: path.clone(), whole: drive_root(path), space: space_of(path), now: seconds_now() }
 }
 
-fn App.pick_windows(mut a: App, start: str, jobs: std.sync.Channel<Job>) needs { Skin } {
+fn App.pick_windows(mut a: App, host: u64, start: str, jobs: std.sync.Channel<Job>) needs { Skin } {
     if std.os.target_os() != 2 { return }
     let initial = win_wide(start)
     let buffer = std.buf.filled<u16>(32768, 0)
     let out: [u16] = buffer.slice_mut(0, 32768)
-    let count = Skin.pick_folder(initial.view_of(), mut out, 32768)
+    let count = Skin.pick_folder(host, initial.view_of(), mut out, 32768)
     a.windows_choice(count, out, jobs)
 }
 
