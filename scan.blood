@@ -104,11 +104,11 @@ priv fn entry_at(raw: [u8], at: u64) -> Entry {
 pub const NONE: u32 = 0xFFFF_FFFF
 
 /// A folder to list.
-priv struct Work { id: u32, path: std.bytes.Bytes, identity: FolderId = FolderId {} }
+priv struct Work { id: u32, path: std.bytes.Bytes, identity: EntryId = EntryId {} }
 
 /// One listed folder. Its own entries are `kids[kids_at..kids_end]` and `links[links_at..links_end]`.
 @derive(Copy) priv struct Listed {
-    identity: FolderId = FolderId {}
+    identity: EntryId = EntryId {}
     id: u32
     /// Bytes of the small files directly in the folder.
     loose: u64
@@ -131,7 +131,7 @@ priv struct Work { id: u32, path: std.bytes.Bytes, identity: FolderId = FolderId
 /// once, so only the first one found counts.
 @derive(Copy) priv struct Link { shared: u64, id: u32, bytes: u64 }
 
-pub struct Batch { listed: Vec<Listed>, kids: Vec<Kid>, links: Vec<Link>, names: std.bytes.Bytes }
+pub struct Batch { listed: Vec<Listed>, kids: Vec<Kid>, links: Vec<Link>, names: std.bytes.Bytes, file_ids: Vec<(u32, EntryId)> = [] }
 
 fn Batch.new() -> Batch { Batch { listed: [], kids: [], links: [], names: std.bytes.Bytes.new() } }
 
@@ -335,7 +335,7 @@ priv fn Scan.add_entry(s: Scan, job: Work, dir: std.os.DirFd, e: Entry, name: [u
         path.push_bytes(job.path.view_of())
         if path.byte(path.len() - 1) != '/' { path.push_byte('/') }
         path.push_bytes(name)
-        let identity = FolderId { device: e.device, ino: e.ino, seconds: e.modified, nanos: e.nanos }
+        let identity = EntryId { device: e.device, ino: e.ino, seconds: e.modified, nanos: e.nanos }
         mine.push(Work { id, path, identity })
         return
     }
@@ -346,6 +346,9 @@ priv fn Scan.add_entry(s: Scan, job: Work, dir: std.os.DirFd, e: Entry, name: [u
     if e.bytes >= BIG_FILE {
         id = s.next_id.fetch_add(1, .Relaxed)
         out.add_kid(id, name, false, if shared { 0 } else { e.bytes }, e.modified)
+        if std.os.target_os() == 1 && e.regular && !shared && !skip_entry(e) && e.device != 0 && e.ino != 0 {
+            out.file_ids.push((id, EntryId { device: e.device, ino: e.ino, seconds: e.modified, nanos: e.nanos }))
+        }
     } else if !shared { me.loose += e.bytes }
     // On APFS, inodes and clone IDs come from the same counter of the volume. A file's first
     // clone ID is its inode, so the two never name different files.

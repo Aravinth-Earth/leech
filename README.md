@@ -48,18 +48,19 @@ Leech draws the disk as it scans. Larger tiles use more space. Red shows folders
 
 ![Leech showing the path from a sample workspace to node_modules](docs/leech.png)
 
-## Find and review folders
+## Find and review files and folders
 
 - Search by path or category. Combine categories with size and age filters. **Matches only** resizes the map to show the results.
 - Click a folder to inspect it. On macOS, use **Open** (⌘O) to browse its contents in Finder, **Reveal** to select it in its parent folder, or **Copy Path** (⌥⌘C) to copy its full path. With no item selected, the shortcuts use the current map folder.
+- On macOS, click a large file on the **All files** map and choose **Select for Trash**. Click more file tiles to add or remove them. Select **Review files** to check each path and the total size before you confirm. Leech only offers this action for individual local files in your home folder. It skips shared files, hidden paths, app bundles, Library folders and detected Git checkouts.
 - In **Cleanup**, check multiple folders across pages. In 3D, open **Review folders** first. Select **Review** to see the paths and combined size. Use **Back** to edit the selection.
 - Click **This Mac** to clear the file trace and return to the root. Drag the 3D map to turn it.
 
-**Check each path before you move it.** Leech uses file and folder names to identify cleanup candidates. A match can still contain files you need. The confirmation moves the selected folders to the macOS Trash. Each move can succeed or fail independently. Leech never empties the Trash. The size estimate can differ from the space you recover.
+**Check each path before you move it.** Leech uses file and folder names to identify cleanup candidates. A match can still contain files you need. On macOS, the confirmation moves the selected files or folders to the Trash. Each move can succeed or fail independently. Leech never empties the Trash. The size estimate can differ from the space you recover.
 
 ## Git worktrees
 
-Worktrees and individual large files are for inspection only. Run Git checks only on repositories you trust. Local checks use cached remote information. The optional GitHub check uses an authenticated `gh` CLI to look up the commit and pull requests on GitHub. Leech does not fetch, push or remove worktrees.
+Worktrees are for inspection only. Run Git checks only on repositories you trust. Local checks use cached remote information. The optional GitHub check uses an authenticated `gh` CLI to look up the commit and pull requests on GitHub. Leech does not fetch, push or remove worktrees.
 
 ## Build for Windows
 

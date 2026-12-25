@@ -10,8 +10,8 @@ struct Bulk {
 }
 
 fn Disk.trash_job(d: Disk, node: u32) -> Job {
-    let identity = if d.item_at(node) is .Some(ix) { d.items[ix].identity } else { FolderId {} }
-    .Trash { node, path: d.path(node), identity }
+    let identity = if d.item_at(node) is .Some(ix) { d.items[ix].identity } else { d.file_ids.get(node) ?? EntryId {} }
+    .Trash { node, path: d.path(node), identity, file: !d.is_dir(node) }
 }
 
 fn Disk.can_trash(d: Disk, node: u32) -> bool {
@@ -19,6 +19,39 @@ fn Disk.can_trash(d: Disk, node: u32) -> bool {
     let .Some(ix) = d.item_at(node) else { return false }
     let it = d.items[ix]
     node != 0 && it.matched && it.kind.drains() && d.is_dir(node) && d.bloat(node) > 0
+}
+
+/// Personal files require explicit selection. Never classify them as rebuildable caches.
+fn App.can_select_file(a: App, node: u32) -> bool {
+    if std.os.target_os() != 1 || a.filters.trees || a.matches_only || a.reading || a.busy { return false }
+    let d: view Disk = a.disk
+    if d.file_ids.get_view(node).is_none() || d.bytes(node) < BIG_FILE || !d.under(node, a.focus) { return false }
+    let path = d.path(node)
+    if !a.home.starts_with("/") || a.home == "/" { return false }
+    let base = if path.starts_with("${a.home}/") { a.home.len() }
+        else if path.starts_with("/System/Volumes/Data${a.home}/") { "/System/Volumes/Data".len() + a.home.len() }
+        else { return false }
+    let relative = path[base..path.len()]
+    if relative.contains("/.") || relative.contains("/Library/") || relative.contains(".app/") || path.contains("�") || path.contains("\n") || path.contains("\r") { return false }
+    let at = d.parent(node)
+    loop {
+        let folder = d.nodes[at.to_u64()]
+        if folder.role != PROJECT || (folder.marks & GIT) != 0 || folder.bytes == 0 { return false }
+        if at == 0 { break }
+        at = folder.parent
+    }
+    true
+}
+
+fn App.selecting_files(a: App) -> bool {
+    !a.bulk.nodes.is_empty() && !a.disk.is_dir(a.bulk.nodes[0])
+}
+
+fn App.toggle_file(mut a: App, node: u32) {
+    if a.bulk.review || !a.can_select_file(node) { return }
+    if !a.selecting_files() && (a.picked != Option.Some(node) || !a.bulk.nodes.is_empty()) { return }
+    a.picked = .None
+    a.toggle_selection(node)
 }
 
 fn App.bulk_size(a: App) -> u64 {
@@ -29,6 +62,10 @@ fn App.bulk_size(a: App) -> u64 {
 
 fn App.toggle_folder(mut a: App, node: u32) {
     if a.busy || a.reading || a.picked.is_some() || !a.disk.can_trash(node) { return }
+    a.toggle_selection(node)
+}
+
+priv fn App.toggle_selection(mut a: App, node: u32) {
     a.armed = false
     a.note = ""
     a.bulk.review = false
@@ -38,13 +75,14 @@ fn App.toggle_folder(mut a: App, node: u32) {
     a.bulk.nodes.push(node)
 }
 
-fn App.move_folders(mut a: App) {
+fn App.move_selection(mut a: App) {
     if a.busy || a.reading || !a.bulk.review || a.bulk.nodes.is_empty() { return }
     // Validate the entire selection before queueing the first move.
     for node in a.bulk.nodes {
-        if !a.disk.can_trash(node) {
+        let valid = if a.selecting_files() { a.can_select_file(node) } else { a.disk.can_trash(node) }
+        if !valid {
             a.bulk = Bulk {}
-            a.note = "Selection changed. Review the folders again."
+            a.note = "Selection changed. Review the paths again."
             return
         }
     }
@@ -55,9 +93,9 @@ fn App.move_folders(mut a: App) {
     for node in a.bulk.nodes { a.jobs.push(a.disk.trash_job(node)) }
 }
 
-/// The worker sends one result per folder. Leave failures on disk and update the
+/// The worker sends one result per item. Leave failures on disk and update the
 /// map once, after all replies arrive, including when only some moves succeed.
-fn App.folder_done(mut a: App, node: u32, problem: str) {
+fn App.move_done(mut a: App, node: u32, problem: str) {
     if problem == "" {
         a.bulk.moved += a.disk.bytes(node)
         a.disk.remove(node)

@@ -14,11 +14,11 @@ priv const EBB: f32 = 0.95
 /// While the disk is read, the map is laid out again this often, in seconds.
 priv const REFRESH: f32 = 0.16
 
-pub enum Job { Scan, Check { node: u32, path: str, online: bool }, Trash { node: u32, path: str, identity: FolderId }, Reveal { path: str }, OpenFolder { path: str } }
+pub enum Job { Scan, Check { node: u32, path: str, online: bool }, Trash { node: u32, path: str, identity: EntryId, file: bool }, Reveal { path: str }, OpenFolder { path: str } }
 pub enum Done { Checked { node: u32, review: Review }, Trashed { node: u32, problem: str } }
 
 @derive(Eq) pub enum Msg {
-    ToggleFolder(u32), ClearBulk, ReviewBulk, MoveBulk, FileLocation, ReviewList, ThreeD(bool), Replay, Pause, Detail, Large, Trace(u32), Release { x: f32, y: f32 },
+    ToggleFolder(u32), ToggleFile(u32), ClearBulk, ReviewBulk, MoveBulk, FileLocation, ReviewList, ThreeD(bool), Replay, Pause, Detail, Large, Trace(u32), Release { x: f32, y: f32 },
     Trees(bool), CheckTree(bool), Search(str), Size(u64), StirCategory { kind: Kind, x: f32 }, Category(Kind), ResetFilters, Layout(bool), Sort, Page(bool), Locate,
     Hover { x: f32, y: f32 }, Leave, Press { x: f32, y: f32 }, Go(u32), Up, Age(u64), Pick(u32), Drain, Reveal, OpenFolder, CopyPath, Rescan }
 
@@ -35,6 +35,7 @@ pub enum Done { Checked { node: u32, review: Review }, Trashed { node: u32, prob
 pub struct App {
     /// How to name the folder that is read, and whether it is the whole disk.
     place: str
+    home: str = ""
     whole: bool = false
     disk: Disk
     review: bool = false
@@ -169,7 +170,7 @@ pub fn App.take(mut a: App, move done: Done) {
             a.reviews.insert(node, move review)
         }
         .Trashed { node, problem } => {
-            if a.bulk.pending > 0 { a.folder_done(node, problem); return }
+            if a.bulk.pending > 0 { a.move_done(node, problem); return }
             a.busy = false
             if problem != "" { a.note = move problem; return }
             let bytes = a.disk.bytes(node)
@@ -252,7 +253,8 @@ fn App.go(mut a: App, node: u32) {
 fn App.target(a: App, x: f32, y: f32) -> Option<u64> {
     let .Some(i) = hit(a.cells, x, y) else { return .None }
     let c = a.cells[i]
-    if c.node == REST && c.depth == 0 { return .None }
+    if c.node == REST && (a.selecting_files() || c.depth == 0) { return .None }
+    if a.selecting_files() { return .Some(i) }
     if c.group || c.node != REST && a.disk.item_at(c.node) is .Some(_) { return .Some(i) }
     let k = i
     while a.cells[k].depth > 0 { k -= 1 }
@@ -279,15 +281,18 @@ pub fn App.act(mut a: App, msg: Msg) {
                 return
             }
             .OpenFolder | .CopyPath => return
+            .ToggleFolder(_) if a.selecting_files() => return
+            .Press { .. } | .Release { .. } | .ToggleFile(_) if a.selecting_files() => {}
             .ToggleFolder(_) | .ReviewBulk | .MoveBulk | .ClearBulk | .Sort | .Page(_) | .Hover { .. } | .Leave | .StirCategory { .. } | .Pause | .Detail => {}
             _ => a.bulk = Bulk {}
         }
     }
     match msg {
         .ToggleFolder(node) => a.toggle_folder(node)
+        .ToggleFile(node) => a.toggle_file(node)
         .ClearBulk => { a.bulk = Bulk {} }
         .ReviewBulk => { if !a.bulk.nodes.is_empty() { a.bulk.review = true } }
-        .MoveBulk => a.move_folders()
+        .MoveBulk => a.move_selection()
         .FileLocation => { if a.flow.pinned != NONE { a.picked = .Some(a.flow.pinned); a.armed = false; a.note = "" } }
         .ReviewList => { a.review = !a.review }
         .ThreeD(on) => {
@@ -323,6 +328,10 @@ pub fn App.act(mut a: App, msg: Msg) {
             if a.flow.drag.is_none() { return }
             a.flow.drag = .None
             if a.flow.dragged { return }
+            if a.selecting_files() {
+                if !a.bulk.review && a.flow_hit(x, y, false) is .Some(node) { a.toggle_file(node) }
+                return
+            }
             let .Some(n) = a.flow_hit(x, y, true) else { return }
             a.armed = false
             a.note = ""
@@ -400,6 +409,7 @@ pub fn App.act(mut a: App, msg: Msg) {
             if a.zoom < 0.55 { return }
             let .Some(i) = a.target(x, y) else { return }
             let c = a.cells[i]
+            if a.selecting_files() { a.toggle_file(c.node); return }
             if a.disk.bytes(c.node) == 0 { return }
             a.armed = false
             a.note = ""
