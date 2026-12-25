@@ -12,6 +12,9 @@ stage=$(mktemp -d "$PWD/dist/.release.XXXXXXXX")
 trap 'rm -rf "$stage"' EXIT
 mkdir -p "$stage/$name/third-party"
 cp "$app/MacOS/Leech" "$stage/$name/leech"
+# The app signature seals Info.plist, which the standalone CLI does not ship.
+codesign --force --sign - "$stage/$name/leech"
+codesign --verify --strict --all-architectures "$stage/$name/leech"
 cp LICENSE "$stage/$name/"
 cp "$compiler/LICENSE" "$compiler/THIRD-PARTY-NOTICES.md" "$compiler/UNICODE-LICENSE.txt" "$stage/$name/third-party/"
 cd dist
