@@ -73,13 +73,13 @@ Choose **This PC** to see drives, **Folder…** (`Ctrl+O`) to start at the curre
 .\Leech.exe "D:\Projects"
 ```
 
-The Windows preview includes the live flat map, search, filters, worktree inspection and **Show in File Explorer**. It skips reparse points and offline placeholders. The sizes are logical file lengths, so sparse files and hard links can inflate totals. Review files in Explorer. Leech does not delete files on Windows. The 3D view requires macOS.
+The Windows preview includes the live map, the 3D view, search, filters, worktree inspection and **Show in File Explorer**. It skips reparse points and offline placeholders. The sizes are logical file lengths, so sparse files and hard links can inflate totals. Review files in Explorer. Leech does not delete files on Windows. The map compiles its shaders with the `d3dcompiler_47.dll` that ships with Windows. If that fails, Leech draws flat tiles or hides the 3D control.
 
 ## Explore your disk
 
 Leech draws the disk as it scans. Larger tiles use more space. Red shows folders worth a closer look, such as build output, package caches and local model downloads. On the flat map, file extensions set the glass color. Videos use plum, images use rose, audio uses violet, archives and disk images use amber, and documents use taupe. Other files and folders use neutral glass. These colors do not affect cleanup.
 
-On macOS, move the pointer over a file to light up the veins in the glass. The footer shows the path and size of the tile under the pointer.
+On macOS and Windows, move the pointer over a file to light up the veins in the glass. The footer shows the path and size of the tile under the pointer.
 
 ![Leech flat map with sample files and three folders to review](docs/treemap.jpg)
 
@@ -115,7 +115,9 @@ blood pkg fetch
 blood build leech.main --release --emit-ir --target x86_64-pc-windows-msvc -o ir-win
 ```
 
-Copy the Blood distribution license and notices into that directory as shown in the [Windows workflow](.github/workflows/windows.yml). Transfer the directory and checkout to Windows. Run `./tools/windows.ps1` in PowerShell 7 with Clang, LLD and the Visual Studio C++ tools. The script builds the app and tests a scan and a Direct3D frame.
+Copy the Blood distribution license and notices into that directory as shown in the [Windows workflow](.github/workflows/windows.yml). Transfer the directory and checkout to Windows. Run `./tools/windows.ps1` in PowerShell 7 with Clang, LLD and the Visual Studio C++ tools. The script builds the app and tests a scan and two Direct3D frames, one of them in 3D.
+
+The pinned Blood UI has no custom Direct3D shaders. The script applies `tools/blood-ui-windows-materials.patch` to the copy of the UI sources in `ir-win` before it compiles them. The patch is specific to the pinned revision, so review it when you upgrade Blood. A plain `blood build` on Windows skips the patch and draws flat tiles.
 
 ## Build for macOS
 

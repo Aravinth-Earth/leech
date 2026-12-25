@@ -7,6 +7,8 @@ on:
       - package.lock
       - tools/windows.ps1
       - packaging/folder_windows.c
+      - packaging/material_windows.c
+      - tools/blood-ui-windows-materials.patch
       - .github/workflows/windows.yml
   pull_request:
     paths: *windows_paths

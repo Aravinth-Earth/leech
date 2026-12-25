@@ -553,11 +553,10 @@ test "a dry file reflects the pointer without changing its cleanup status" {
     a.disk.merge(move b)
     a.resize(1000.0, 700.0)
     a.grew(false)
+    a.liquid = true
     assert a.cells.len() == 1 && a.cells[0].tint == file_tint("clip.mp4")
     a.act(.Hover { x: 120.0, y: 430.0 })
-    if std.os.target_os() == 1 {
-        assert a.cells[0].light == 1.0 && a.cells[0].contact < 0.25 && a.cells[0].contact_y > 0.75
-    }
+    assert a.cells[0].light == 1.0 && a.cells[0].contact < 0.25 && a.cells[0].contact_y > 0.75
     a.act(.Leave)
     for _ in 0..60u64 { let _ = a.advance(1.0 / 60.0) }
     assert a.cells[0].light == 0.0 && !a.advance(1.0 / 60.0)
@@ -676,7 +675,7 @@ test "the compact window keeps search and both map buttons accessible" {
 
 test "category fill follows relative size even when rows change order" {
     let a = App { place: "/x", disk: Disk.new("/x", 0) }
-    a.flow.enabled = true
+    a.liquid = true
     let node = Kind.Node.ix()
     let rust = Kind.Rust.ix()
     a.disk.sums[node] = Sum { count: 1, bytes: 400 }
@@ -699,7 +698,9 @@ test "category fill follows relative size even when rows change order" {
 test "category hover stirs one bar and preserves click filtering" {
     let a = with_item(.Node)
     a.picked = .None
+    // macOS reserves space for the drop only when flow is enabled.
     a.flow.enabled = true
+    a.liquid = true
     a.resize(1440.0, 900.0)
     for _ in 0..200u64 { let _ = a.advance(0.016) }
     let scene = ui.Scene.open<Msg>(2048, a.w, a.h)
@@ -714,6 +715,25 @@ test "category hover stirs one bar and preserves click filtering" {
     assert a.filters.selected(.Node) && a.matches_only && a.results.len() == 1
     for _ in 0..300u64 { let _ = a.advance(0.016) }
     assert a.bars[Kind.Node.ix()].stir == 0.0 && !a.advance(0.016)
+}
+
+test "the category bars fall back to gradients when only the cutaway shader compiles" {
+    let a = with_item(.Node)
+    a.picked = .None
+    a.flow.enabled = true
+    a.resize(1440.0, 900.0)
+    for _ in 0..200u64 { let _ = a.advance(0.016) }
+    assert a.bars[Kind.Node.ix()].share == 0.0
+    let sh = ui.Window.headless(.Dark)
+    let flat = ui.Scene.open<Msg>(2048, a.w, a.h)
+    let _ = flat.step_with(a, mut sh, ui.OutlineText {}, draw)
+    flat.input_with(mut a, .Move { x: 1260.0, y: 370.0 }, draw, test_action)
+    assert a.bars[Kind.Node.ix()].stir == 0.0
+    // The gradient is a node of its own. The liquid bar is paint on the row.
+    a.liquid = true
+    let liquid = ui.Scene.open<Msg>(2048, a.w, a.h)
+    let _ = liquid.step_with(a, mut sh, ui.OutlineText {}, draw)
+    assert flat.node_count() > liquid.node_count()
 }
 
 test "This Mac clears the 3D file path at the root and inside a folder" {

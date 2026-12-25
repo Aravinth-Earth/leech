@@ -1,6 +1,20 @@
 # Run from the checkout with the Blood Windows IR in ir-win.
 $ErrorActionPreference = 'Stop'
 $ir = (Resolve-Path ir-win).Path
+# Add custom shader slots to the staged copy of the Blood UI library. The pinned package and the
+# builds for other platforms stay on upstream. Start from the upstream copy on every run.
+$ui = @(Get-ChildItem "$ir/native" -Recurse -Filter d3d12_win.c)
+if ($ui.Count -ne 1) { throw 'Expected one staged copy of the Blood UI library' }
+$ui = $ui[0].Directory.Parent.FullName
+$upstream = "$ir/ui-upstream"
+if (Test-Path $upstream) { Remove-Item $ui -Recurse -Force } else { Move-Item $ui $upstream }
+Copy-Item $upstream $ui -Recurse
+# A checkout can convert the patch to CRLF. The staged sources use LF.
+$patch = [IO.File]::ReadAllText((Resolve-Path tools/blood-ui-windows-materials.patch).Path).Replace("`r`n", "`n")
+[IO.File]::WriteAllText("$ir/ui.patch", $patch)
+$target = [IO.Path]::GetRelativePath($PWD.Path, $ui).Replace('\', '/')
+git -c core.autocrlf=false apply --verbose --directory=$target "$ir/ui.patch"
+if ($LASTEXITCODE -ne 0 -or !(Test-Path "$ui/win/materials.hlsl")) { throw 'The Blood UI patch does not match the staged sources' }
 # Blood's bootstrap script only links the standard library. Add pkg/ui's Win32 libraries.
 $script = Get-Content "$ir/bootstrap.ps1" -Raw
 $libs = 'd3d12 dxgi dwrite dcomp dwmapi imm32 ole32 oleaut32 shell32 uuid dxguid user32 gdi32'
@@ -71,6 +85,9 @@ $env:BLOOD_UI_FORCE_WARP = '1'
 [IO.File]::WriteAllBytes("$sample/video.bin", [byte[]]::new(3000000))
 Invoke-LeechTest '--render 2 2.03 10 120' "$ir/frame.bgra"
 if ((Get-Item "$ir/frame.bgra").Length -lt 1440*900*4) { throw 'Missing offscreen frame' }
+# A scripted scene exits with 6 unless the vessel, halo and cutaway shaders all registered.
+Invoke-LeechTest '--render 3 3.03 10 180 flow' "$ir/flow.bgra"
+if ((Get-Item "$ir/flow.bgra").Length -lt 1440*900*4) { throw 'Missing 3D frame' }
 
 $app = Start-Process $exe -ArgumentList "`"$sample`"" -PassThru
 try {
