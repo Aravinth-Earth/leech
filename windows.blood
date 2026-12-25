@@ -44,7 +44,7 @@ priv fn win_cargo_alias_marks(aliases: u16, cargo_file: bool, flags: u32) -> u16
     if cargo_file || (aliases & CARGO) != 0 { aliases } else { 0 }
 }
 
-fn Scan.list_windows(s: Scan, job: Work, mut me: Listed, mut mine: Vec<Work>, mut out: Batch) needs { std.os.Libc, Folder } {
+fn Scan.list_windows(s: Scan, job: Work, mut buf: std.bytes.Bytes, mut me: Listed, mut mine: Vec<Work>, mut out: Batch) needs { std.os.Libc, Folder } {
     if std.os.target_os() != 2 { return }
     let folder = std.text.from_utf8_lossy(job.path.view_of())
     let wide = win_wide(folder)
@@ -110,15 +110,15 @@ fn Scan.list_windows(s: Scan, job: Work, mut me: Listed, mut mine: Vec<Work>, mu
     if aliases != 0 && !me.denied && !s.stop.load(.Acquire) {
         me.marks = me.marks | win_cargo_alias_marks(aliases, (me.marks & CARGO) != 0, win_case_flags(wide.view_of()))
     }
-    if me.denied || s.stop.load(.Acquire) { return }
-    if cache_tag && !me.skipped && job.id != 0 && windows_project_root(folder) {
-        me.cache_tag = win_cache_tag(folder)
+    if me.denied || me.skipped || s.stop.load(.Acquire) { return }
+    if cache_tag && job.id != 0 && (me.marks & GIT) == 0 && (me.marks & BARE) != BARE && windows_project_root(folder) {
+        me.cache_tag = win_cache_tag(folder, mut buf)
     }
-    if !me.skipped && cargo_kid != NONE && (me.marks & CARGO) != 0 && (me.marks & BARE) != BARE && windows_project_root(folder) {
+    if cargo_kid != NONE && (me.marks & CARGO) != 0 && (me.marks & BARE) != BARE && windows_project_root(folder) {
         mine[cargo_kid.to_u64()].cargo_project = job.id
     }
-    if !me.skipped && job.cargo_project != NONE && (config || modern) && win_case_flags(wide.view_of()) == 0 {
-        if win_cargo_target(folder, config, modern) is .Some(target) { out.cargo_targets.push((job.cargo_project, move target)) }
+    if job.cargo_project != NONE && (config || modern) && win_case_flags(wide.view_of()) == 0 {
+        if win_cargo_target(folder, config, modern, mut buf) is .Some(target) { out.cargo_targets.push((job.cargo_project, move target)) }
     }
 }
 

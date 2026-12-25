@@ -26,62 +26,52 @@ priv fn win_present(fd: std.os.BorrowedFd, directory: bool) -> bool needs { Fold
     }) ?? false
 }
 
-/// Walk local path components by handle; an inaccessible, reparse or offline
-/// component leaves the original category unchanged. Never resolve a config-supplied path here.
-priv fn win_cargo_target(folder: str, legacy: bool, modern: bool) -> Option<str> needs { std.os.Libc, Folder } {
-    if std.os.target_os() != 2 || folder.len() < 4 || folder.byte(1) != 58 || folder.byte(2) != 47 { return .None }
-    let project = try { std.path.parent_in(.Windows, folder)? } catch { NotFound {} => return .None }
+/// Walk local path components by handle and read a regular local file into `buf` without following links.
+/// When `exact` is true, reads the whole file up to 16 KiB; otherwise reads at most 43 prefix bytes.
+priv fn win_read_local(folder: str, name: str, absent: str, exact: bool, mut buf: std.bytes.Bytes) -> u64 needs { std.os.Libc, Folder } {
+    if std.os.target_os() != 2 || folder.len() < 4 || folder.byte(1) != 58 || folder.byte(2) != 47 { return 0 }
     try {
         let dir = std.os.DirFd.open_dir_nofollow(folder[0..3].clone())?
         defer std.os.DirFd.close_quiet(move dir)
         for component in folder[3..folder.len()].clone().split("/") {
-            if !win_present(dir.borrow(), true) || component == "" || component == "." || component == ".." || component.contains(":") { return .None }
+            if !win_present(dir.borrow(), true) || component == "" || component == "." || component == ".." || component.contains(":") { return 0 }
             let sub = dir.open_dir_at_nofollow(component)?
             std.os.DirFd.close_quiet(move dir)
             dir = move sub
         }
-        if !win_present(dir.borrow(), true) { return .None }
-        // Cargo prefers the extensionless file. Never fall back on any error except absence.
-        let name = "config"
-        if !legacy {
-            if !modern { return .None }
-            let absent = try { let _ = dir.fstatat("config", std.os.AT_SYMLINK_NOFOLLOW)?; false } catch { std.os.Errno { code } => code == std.os.ENOENT }
-            if !absent { return .None }
-            name = "config.toml"
+        if !win_present(dir.borrow(), true) { return 0 }
+        if absent != "" {
+            let ok = try { let _ = dir.fstatat(absent, std.os.AT_SYMLINK_NOFOLLOW)?; false } catch { std.os.Errno { code } => code == std.os.ENOENT }
+            if !ok { return 0 }
         }
         let file = dir.open_at_bytes(name, std.os.o_nofollow(), 0)?
         defer std.os.close_quiet(move file)
-        if !win_present(file.borrow(), false) { return .None }
-        let size = std.sys.stat_size(file.fstat()?)
-        if size <= 0 || size > 16384 { return .None }
-        let buf = std.bytes.Bytes.zeroed(size.to_u64() + 1)
-        let n = { let dst: [u8] = buf.slice_mut(0, buf.len()); file.read(mut dst)? }
-        if n != size.to_u64() { return .None }
-        declared_target(project, buf.view_range(0, n))
-    } catch { std.os.Errno { .. } => .None }
+        if !win_present(file.borrow(), false) { return 0 }
+        let want: u64 = 43
+        if exact {
+            let size = std.sys.stat_size(file.fstat()?)
+            if size <= 0 || size > 16384 { return 0 }
+            want = size.to_u64()
+        }
+        let cap = if exact { want + 1 } else { want }
+        if cap > buf.len() { return 0 }
+        let n = { let dst: [u8] = buf.slice_mut(0, cap); file.read(mut dst)? }
+        if n == want { n } else { 0 }
+    } catch { std.os.Errno { .. } => 0 }
+}
+
+/// Never resolve a config-supplied path; read only from the walked `.cargo` handle.
+priv fn win_cargo_target(folder: str, legacy: bool, modern: bool, mut buf: std.bytes.Bytes) -> Option<str> needs { std.os.Libc, Folder } {
+    if std.os.target_os() != 2 || !legacy && !modern { return .None }
+    let project = try { std.path.parent_in(.Windows, folder)? } catch { NotFound {} => return .None }
+    let n = if legacy { win_read_local(folder, "config", "", true, mut buf) }
+        else { win_read_local(folder, "config.toml", "config", true, mut buf) }
+    if n == 0 { .None } else { declared_target(project, buf.view_range(0, n)) }
 }
 
 /// Validate a Windows cache tag relative to a local handle for Cargo promotion only.
-priv fn win_cache_tag(folder: str) -> bool needs { std.os.Libc, Folder } {
-    if std.os.target_os() != 2 || folder.len() < 4 || folder.byte(1) != 58 || folder.byte(2) != 47 { return false }
+priv fn win_cache_tag(folder: str, mut buf: std.bytes.Bytes) -> bool needs { std.os.Libc, Folder } {
     let header = "Signature: 8a477f597d28d172789f06886806bc55"
-    try {
-        let dir = std.os.DirFd.open_dir_nofollow(folder[0..3].clone())?
-        defer std.os.DirFd.close_quiet(move dir)
-        for component in folder[3..folder.len()].clone().split("/") {
-            if !win_present(dir.borrow(), true) || component == "" || component == "." || component == ".." || component.contains(":") { return false }
-            let sub = dir.open_dir_at_nofollow(component)?
-            std.os.DirFd.close_quiet(move dir)
-            dir = move sub
-        }
-        if !win_present(dir.borrow(), true) { return false }
-        let file = dir.open_at_bytes("CACHEDIR.TAG", std.os.o_nofollow(), 0)?
-        defer std.os.close_quiet(move file)
-        if !win_present(file.borrow(), false) { return false }
-        let size = std.sys.stat_size(file.fstat()?)
-        if size < 43 { return false }
-        let bytes = std.bytes.Bytes.zeroed(header.len())
-        let n = { let buf: [u8] = bytes.slice_mut(0, header.len()); file.read(mut buf)? }
-        n == header.len() && same(bytes.view_of(), header)
-    } catch { std.os.Errno { .. } => false }
+    let n = win_read_local(folder, "CACHEDIR.TAG", "", false, mut buf)
+    n == header.len() && same(buf.view_range(0, n), header)
 }

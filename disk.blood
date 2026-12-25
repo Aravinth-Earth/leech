@@ -101,7 +101,6 @@ priv fn Disk.add_folder(mut d: Disk, b: Batch, l: Listed) -> bool {
     let i = l.id.to_u64()
     if i >= d.nodes.len() || d.nodes[i].role == UNSEEN { return false }
     d.nodes[i].marks = l.marks
-    if l.cache_tag { let _ = d.cache_tags.insert(l.id) }
     if (l.marks & BARE) == BARE { d.nodes[i].marks = l.marks | GIT }
     if (l.marks & LINKED) != 0 { d.trees.push(l.id) }
     d.nodes[i].newest = std.num.max(d.nodes[i].newest, l.newest)
@@ -122,6 +121,7 @@ priv fn Disk.add_folder(mut d: Disk, b: Batch, l: Listed) -> bool {
     }
     if i != 0 { d.judge(l.id, l.identity) }
     let role = d.nodes[i].role
+    if l.cache_tag && role == BLOAT && d.items[d.items.len() - 1].kind == .Caches { let _ = d.cache_tags.insert(l.id) }
     d.nodes[i].files = l.files
     d.nodes[i].protected = d.nodes[i].protected || l.protected || role != PROJECT || (d.nodes[i].marks & GIT) != 0
     if std.os.target_os() == 1 && i != 0 && !d.nodes[i].protected && l.identity.ino != 0 {
