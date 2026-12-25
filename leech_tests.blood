@@ -1142,3 +1142,32 @@ test "manual cleanup blocks protected trees and detects nested checkout changes 
         assert !a.bulk.review && a.jobs.is_empty()
     }
 }
+
+test "the menu separates Trash from unfiltered cleanup and excludes manual files and worktrees" {
+    let a = with_item(.Node)
+    let d = move a.disk
+    d.measure(Filters { query: "no-such-category" }, 0)
+    assert d.bloat(0) == 0
+    let (cleanup, trash) = d.menu_totals()
+    assert cleanup == 5_000_000 && trash == 0
+    d.items[0].kind = .Trash
+    let (cleanup, trash) = d.menu_totals()
+    assert cleanup == 0 && trash == 5_000_000
+    d.items[0].kind = .Tree
+    d.measure(Filters { trees: true }, 0)
+    let (cleanup, trash) = d.menu_totals()
+    assert cleanup == 0 && trash == 0
+    d.items[0].kind = .Node
+    d.items[0].gone = true
+    let (cleanup, trash) = d.menu_totals()
+    assert cleanup == 0 && trash == 0
+}
+
+test "only a Mac home scan marks the root for menu updates" {
+    let a = App { place: "~", home: "/Users/me", disk: Disk.new("/Users/me", 0) }
+    a.act(.Rescan)
+    assert a.disk.home_root == (std.os.target_os() == 1)
+    let b = App { place: "Downloads", home: "/Users/me", disk: Disk.new("/Users/me/Downloads", 0) }
+    b.act(.Rescan)
+    assert !b.disk.home_root
+}

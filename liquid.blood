@@ -9,6 +9,9 @@ pub const FLOW: u32 = 3
 pub const REACH: f32 = 34.0
 
 extern service Skin {
+    @target(os: "macos") fn menu_bar() -> u32 = "leech_menu_bar"
+    @target(os: "macos") fn save_summary(cleanup: u64, trash: u64, incomplete: u32) -> u32 = "leech_save_summary"
+    @target(os: "macos") fn clear_summary() = "leech_clear_summary"
     @target(os: "macos") fn set_dock_icon() = "leech_set_dock_icon"
     @target(os: "macos") fn context_menu(kind: u32, can_trash: u32) -> u32 = "leech_context_menu"
     /// Returns `slot`, or 0 when the shader does not compile.

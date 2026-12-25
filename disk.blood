@@ -45,6 +45,7 @@ priv const INSIDE: u8 = 4
 pub struct Disk {
     /// The folder that was read and the path to show for it.
     root: str
+    home_root: bool = false
     nodes: Vec<Node>
     names: std.bytes.Bytes
     /// Largest first once the disk is complete.
@@ -158,7 +159,10 @@ priv fn Disk.judge(mut d: Disk, node: u32, identity: EntryId) {
     let name = d.name(node)
     if std.os.target_os() == 1 && project && protected_folder(std.text.ascii_lower_str(name)) { d.nodes[i].protected = true }
     let grand = if p == 0 { "" } else { d.name(d.nodes[p.to_u64()].parent) }
-    if classify(name, d.name(p), grand, d.nodes[i].marks, d.nodes[p.to_u64()].marks, project) is .Some(kind) {
+    // A home-only scan has no Users grandparent for the usual Trash rule.
+    let candidate = if d.home_root && p == 0 && name == ".Trash" { Option.Some(Kind.Trash) }
+        else { classify(name, d.name(p), grand, d.nodes[i].marks, d.nodes[p.to_u64()].marks, project) }
+    if candidate is .Some(kind) {
         d.nodes[i].role = BLOAT
         d.owner.insert(node, d.items.len().to_u32())
         d.items.push(Item { node, kind, identity })

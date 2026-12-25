@@ -529,6 +529,7 @@ pub fn App.act(mut a: App, msg: Msg) {
             a.flow = Flow { enabled: a.flow.enabled, open: a.flow.open, detail: a.flow.detail, turn: a.flow.turn }
             a.bars = [Bar {}; 15]
             a.disk = Disk.new(a.disk.root, a.disk.now)
+            a.disk.home_root = std.os.target_os() == 1 && a.home != "/" && a.disk.root == a.home
             a.focus = 0
             a.armed = false
             a.note = ""

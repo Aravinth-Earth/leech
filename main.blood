@@ -6,6 +6,13 @@ pub fn main() -> u8 {
         let args = std.os.args()
         let win = std.os.target_os() == 2
         let home = if win { std.text.replace(std.sys.Env.var("USERPROFILE") ?? "C:/", "\\", "/") } else { std.sys.Env.var("HOME") ?? "/" }
+        if std.os.target_os() == 1 && args.len() == 1 {
+            if args[0] == "--menu-bar" { return Skin.menu_bar().to_u8() }
+            if args[0] == "--menu-scan" {
+                if home == "/" || !home.starts_with("/") { return 2 }
+                return time_scan(home, seconds_now(), true)
+            }
+        }
         let root = if args.is_empty() { if win { home.clone() } else { "/" } } else { args[0].clone() }
         if win {
             let cwd = try { std.sys.cwd()? } catch { std.sys.IoError { .. } => home.clone() }
@@ -20,7 +27,7 @@ pub fn main() -> u8 {
         let now = seconds_now()
         let app = App { place: short_place(root, home), home: home.clone(), whole: root == "/" || win && root.len() == 3 && root.ends_with(":/"), disk: Disk.new(real_root(root), now), space: space_of(root) }
         if args.len() > 1 && args[1] == "--render" { return leech.shots.run(move app, args.view_of()[2..args.len()]) }
-        if args.len() > 1 && args[1] == "--time" { return time_scan(app.disk.root, now) }
+        if args.len() > 1 && args[1] == "--time" { return time_scan(app.disk.root, now, false) }
         let jobs: std.sync.Channel<Job> = std.sync.Channel.unbounded()
         defer (move jobs).release()
         let results: std.sync.Channel<Done> = std.sync.Channel.unbounded()
@@ -183,8 +190,9 @@ fn run_tool(program: str, args: Vec<str>) -> str needs { std.sys.Process } {
 }
 
 /// `leech ROOT --time` prints how long a scan takes, without a window.
-fn time_scan(root: str, now: u32) -> u8 needs { std.tasks.Tasks, std.os.Libc, Folder, std.sys.Stdio } {
+fn time_scan(root: str, now: u32, menu: bool) -> u8 needs { std.tasks.Tasks, std.os.Libc, Folder, std.sys.Stdio, Skin } {
     let d = Disk.new(root, now)
+    d.home_root = menu
     let scan = Scan.new()
     defer (move scan).close()
     let start = std.perf.now_ns()
@@ -195,6 +203,7 @@ fn time_scan(root: str, now: u32) -> u8 needs { std.tasks.Tasks, std.os.Libc, Fo
     }
     let read = std.perf.now_ns()
     d.finish()
+    if menu && std.os.target_os() == 1 { return save_summary(d) }
     let done = std.perf.now_ns()
     let out = "${count_text(d.files)} files, ${count_text(d.nodes.len())} nodes, ${count_text(d.denied)} private, ${size_text(d.bytes(0))}, ${size_text(d.bloat(0))} bloat in ${d.items.len() - d.trees.len()} items\nread ${(read - start) / 1_000_000} ms, finish ${(done - read) / 1_000_000} ms\n"
     if std.os.target_os() == 2 { out.push("Sizes are logical file lengths, not estimates of space freed.\n") }
@@ -202,6 +211,24 @@ fn time_scan(root: str, now: u32) -> u8 needs { std.tasks.Tasks, std.os.Libc, Fo
     for k in KINDS { let s = d.sums[k.ix()]; if s.count > 0 { out.push("  ${size_text(s.bytes)}\t${s.count}\t${k.label()}\n") } }
     try { std.sys.Stdio.write_out(out)? } catch { std.sys.IoError { .. } => return 1 }
     0
+}
+
+/// Use the finished candidate list. Map filters, worktrees and personal
+/// selections must never change the menu estimate.
+fn Disk.menu_totals(d: Disk) -> (u64, u64) {
+    let (cleanup, trash) = (0u64, 0u64)
+    for it in d.items {
+        if it.gone { continue }
+        if it.kind.drains() { cleanup += d.bytes(it.node) }
+        else if it.kind == .Trash { trash += d.bytes(it.node) }
+    }
+    (cleanup, trash)
+}
+
+priv fn save_summary(d: Disk) -> u8 needs { Skin } {
+    if !d.home_root || (d.nodes[0].incomplete && d.nodes[0].first == NONE) { return 1 }
+    let (cleanup, trash) = d.menu_totals()
+    Skin.save_summary(cleanup, trash, if d.nodes[0].incomplete { 1 } else { 0 }).to_u8()
 }
 
 /// Shows the window and keeps reading the disk until the user closes it.
@@ -264,10 +291,15 @@ fn turn(mut app: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, scan: Scan, j
         let again = false
         for j in std.mem.replace(mut app.jobs, []) { if j is .Scan { again = true } else { let _ = jobs.try_send(j.clone()) } }
         if again { return true }
-        while results.try_recv() is .Ok(done) { app.take(move done); scene.invalidate() }
+        while results.try_recv() is .Ok(done) {
+            if std.os.target_os() == 1 && done is .Trashed { problem, .. } && problem == "" { Skin.clear_summary() }
+            app.take(move done)
+            scene.invalidate()
+        }
         // Merges for at most a third of a frame, so the map stays smooth while the disk pours in.
         if app.reading {
             app.grew(scan.merge_into(mut app.disk, 5_000_000))
+            if std.os.target_os() == 1 && !app.reading && app.disk.home_root { let _ = save_summary(app.disk) }
             app.took = ((std.perf.now_ns() - started).to_f64() / 1.0e9).to_f32()
         }
         let size = scene.vp()
