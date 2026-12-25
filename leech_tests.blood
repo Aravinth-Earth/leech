@@ -257,6 +257,19 @@ test "an independent checkout protects the enclosing cache but not its siblings"
     }
 }
 
+test "a checkout in the Trash does not hide the Trash" {
+    provide { std.sys.Host, std.os.Libc, Folder, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let dir = std.r#test.TempDir.with_prefix("leech")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = dir.path()
+        put("$root/Users/me/.Trash/old-project/.git/config")?
+        put("$root/Users/me/.Trash/old-project/file")?
+        let d = read_disk(root)
+        assert d.items.len() == 1 && d.items[0].kind == .Trash
+        assert d.sums[Kind.Trash.ix()].bytes >= 2 * FILE && !d.can_trash(d.items[0].node)
+    }
+}
+
 test "the age filter keeps what nobody used for a while" {
     provide { std.sys.Host, std.os.Libc, Folder, std.tasks.Tasks = std.tasks.PoolTasks } {
         let dir = std.r#test.TempDir.with_prefix("leech")?

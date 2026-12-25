@@ -192,9 +192,10 @@ pub fn Disk.finish(mut d: Disk) {
         d.nodes[p].newest = std.num.max(d.nodes[p].newest, d.nodes[i].newest)
     }
     // Protect both ordinary checkouts and linked worktrees inside caches.
+    // Leech never moves the Trash itself, so a checkout in it must not hide its size.
     let candidates = std.mem.replace(mut d.items, [])
     for item in candidates {
-        if (d.nodes[item.node.to_u64()].marks & GIT) == 0 { d.items.push(item) }
+        if !item.kind.drains() || (d.nodes[item.node.to_u64()].marks & GIT) == 0 { d.items.push(item) }
     }
     for node in d.trees { d.items.push(Item { node, kind: .Tree }) }
     for it in mut d.items {
