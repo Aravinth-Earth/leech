@@ -120,6 +120,7 @@ priv struct Work { id: u32, path: std.bytes.Bytes, identity: EntryId = EntryId {
     kids_end: u32 = 0
     links_at: u32
     links_end: u32 = 0
+    protected: bool = false
     denied: bool = false
     skipped: bool = false
 }
@@ -319,6 +320,9 @@ priv fn linux_entry(dir: std.os.DirFd, dev: u64, buf: std.bytes.Bytes, raw: std.
 priv fn seconds(time: i64) -> u32 { std.num.clamp(time, 0, 0xFFFF_FFFF).to_u32() }
 
 priv fn Scan.add_entry(s: Scan, job: Work, dir: std.os.DirFd, e: Entry, name: [u8], mut mine: Vec<Work>, mut out: Batch, mut me: Listed) needs { std.os.Libc } {
+    // Small files do not get nodes. Their parent must still remember unsafe entries.
+    if std.os.target_os() == 1 && ((!e.dir && (!e.regular || e.links != 1 || e.clones > 1)) ||
+        (name[0] == '.' && !same(name, ".DS_Store")) || e.device == 0 || e.ino == 0) { me.protected = true }
     let mark = mark_of(name, e.regular)
     if mark != CACHE_TAG || (e.regular && (e.flags & DATALESS) == 0 && valid_cache_tag(dir, e.ino)) {
         me.marks = me.marks | mark
@@ -396,4 +400,29 @@ priv fn valid_cache_tag(dir: std.os.DirFd, ino: u64) -> bool needs { std.os.Libc
         let n = { let buf: [u8] = bytes.slice_mut(0, header.len()); file.read(mut buf)? }
         n == header.len() && same(bytes.view_of(), header)
     } catch { std.os.Errno { .. } => false }
+}
+
+/// A parent mtime alone cannot detect a new checkout or unreadable child deeper down.
+/// Reuse the scanner on the worker, then check the selected directory again.
+fn same_folder(path: str, identity: EntryId, bytes: u64, files: u32) -> bool needs { std.os.Libc, Folder } {
+    if std.os.target_os() != 1 || !same_entry(path, identity, false) { return false }
+    let scan = Scan.new()
+    defer (move scan).close()
+    let d = Disk.new(path, 0)
+    // The caller already checked the path relative to the home folder.
+    d.nodes[0].role = PROJECT
+    let root = std.bytes.Bytes.with_capacity(path.len())
+    root.push_str(path)
+    let mine: Vec<Work> = [Work { id: 0, path: move root }]
+    let buf = std.bytes.Bytes.zeroed(CHUNK)
+    let out = Batch.new()
+    while !mine.is_empty() {
+        let job = try { mine.pop()? } catch { NotFound {} => return false }
+        scan.list(job, mut buf, mut mine, mut out)
+        if out.listed.len() >= 512 { d.merge(std.mem.replace(mut out, Batch.new())) }
+    }
+    if !out.listed.is_empty() { d.merge(move out) }
+    d.finish()
+    !d.nodes[0].protected && !d.nodes[0].incomplete && d.bytes(0) == bytes &&
+        d.files == files.to_u64() && same_entry(path, identity, false)
 }

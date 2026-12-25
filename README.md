@@ -46,7 +46,7 @@ The Windows preview includes the live flat map, search, filters, worktree inspec
 
 Leech draws the disk as it scans. Larger tiles use more space. Red shows folders worth a closer look, such as build output, package caches and local model downloads. On the flat map, file extensions set the glass color. Videos use plum, images use rose, audio uses violet, archives and disk images use amber, and documents use taupe. Other files and folders use neutral glass. These colors do not affect cleanup.
 
-On macOS, move the pointer over a file to light up the veins in the glass. The footer shows the file size and the folder a click opens.
+On macOS, move the pointer over a file to light up the veins in the glass. The footer shows the path and size of the tile under the pointer.
 
 ![Leech flat map with sample files and three folders to review](docs/treemap.jpg)
 
@@ -57,8 +57,13 @@ Switch to **3D** to follow a large file through its parent folders. Each layer h
 ## Find and review files and folders
 
 - Search by path or category. Combine categories with size and age filters. **Matches only** resizes the map to show the results.
-- Click a folder to inspect it. On macOS, use **Open** (⌘O) to browse its contents in Finder, **Reveal** to select it in its parent folder, or **Copy Path** (⌥⌘C) to copy its full path. With no item selected, the shortcuts use the current map folder.
-- On macOS, click a large file on the **All files** map and choose **Select for Trash**. Click more file tiles to add or remove them. Select **Review files** to check each path and the total size before you confirm. Leech only offers this action for individual local files in your home folder. It skips shared files, hidden paths, app bundles, Library folders and detected Git checkouts.
+- Click a file or a folder title to inspect it. Double-click a folder to enter it. Press Escape to clear your selection or go up a level.
+- On macOS, right-click or Control-click for the context menu. **Open** enters a folder in Leech. The sidebar **Open** button (⌘O) opens it in Finder. **Reveal** selects the item in Finder. **Copy Path** (⌥⌘C) copies the full path.
+- On the macOS **All files** map, ⌘-click to add or remove items. Select a folder or its contents, never both. Press Delete or choose **Move to Trash…** to review paths and the total size. Use **Back** to edit the list. Only the final confirmation moves items.
+- Manual cleanup covers eligible local folders and large files in your home folder. A folder includes all its contents. Leech blocks system locations, standard home folders themselves, hidden paths, app bundles, detected Git checkouts, shared files and incomplete folders. Use Xcode to manage simulator runtimes.
+
+![Leech showing a folder and a file in the cleanup review](docs/review.jpg)
+
 - In **Cleanup**, check multiple folders across pages. In 3D, open **Review folders** first. Select **Review** to see the paths and combined size. Use **Back** to edit the selection.
 - Click **This Mac** to clear the file trace and return to the root. Drag the 3D map to turn it.
 
