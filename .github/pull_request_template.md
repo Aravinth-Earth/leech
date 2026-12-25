@@ -1,8 +1,29 @@
+## Linked issue
+- Fixes / Related: #
+
 ## Summary
+- What changed:
+- Why:
 
-<!-- What changed and why? Link the related issue, if any. -->
+## Scope
+- Area:
+- Platforms: Windows / macOS / Linux
+- Risk or limitations:
 
-## Verification
+## Testing
+- Automated checks run:
+- Manual verification:
+- Platforms not tested:
 
-<!-- List the checks you ran and on which platforms. Note affected platforms you didn't test or other known limitations. -->
-<!-- For performance changes, compare before and after on the same workload. For visual changes, a screenshot or short recording on sample data can help. -->
+## UI Demo
+Screenshot or GIF for visual changes; N/A otherwise.
+
+## Performance
+Before/after on the same workload, if applicable.
+
+## Checklist
+- [ ] No duplicate issue or PR
+- [ ] Changes are focused
+- [ ] Regression tests added or updated, if needed
+- [ ] Platform limitations documented
+- [ ] File safety checked, if relevant
