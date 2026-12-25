@@ -21,16 +21,22 @@ extern service Skin {
     @target(os: "macos") fn context_menu(kind: u32, can_trash: u32) -> u32 = "leech_context_menu"
     /// Returns `slot`, or 0 when the shader does not compile.
     @target(os: "macos") fn register(host: u64, slot: u32, source: [u8], entry: [u8]) -> u32 = "blood_mac_register_material";
+    /// Present only when tools/windows.ps1 patches the UI library. See packaging/material_windows.c.
+    @target(os: "windows") fn register_hlsl(host: u64, slot: u32, source: [u8], entry: [u8]) -> u32 = "blood_win_register_material";
 }
 
 /// False when the machine cannot run the shaders. The map then shows flat boxes.
 pub fn dress(sh: ui.Window) -> bool needs { Skin } {
-    if std.os.target_os() != 1 { return false }
     let host = sh.core.host_handle()
+    if std.os.target_os() == 2 {
+        return Skin.register_hlsl(host, VESSEL, HLSL_MAP, "vessel_fs") == VESSEL && Skin.register_hlsl(host, HALO, HLSL_MAP, "halo_fs") == HALO
+    }
+    if std.os.target_os() != 1 { return false }
     Skin.register(host, VESSEL, SHADER, "vessel_fs") == VESSEL && Skin.register(host, HALO, SHADER, "halo_fs") == HALO
 }
 
 pub fn dress_flow(sh: ui.Window) -> bool needs { Skin } {
+    if std.os.target_os() == 2 { return Skin.register_hlsl(sh.core.host_handle(), FLOW, HLSL_FLOW, "flow_fs") == FLOW }
     if std.os.target_os() != 1 { return false }
     Skin.register(sh.core.host_handle(), FLOW, FLOW_SHADER, "flow_fs") == FLOW
 }
