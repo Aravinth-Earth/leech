@@ -19,6 +19,10 @@
           inherit (pkgs) lib;
           llvm = pkgs.llvmPackages;
           wgpu = pkgs.wgpu-native;
+          # Blood names each dependency directory after its locked content hash.
+          uiHash = builtins.head (builtins.match
+            ''.*name: "ui"[^}]*hash: "blake3:([0-9a-f]{64})".*''
+            (builtins.readFile ./package.lock));
           desktopLibraries = with pkgs; [
             wayland
             libxcb
@@ -82,8 +86,8 @@
                 */linux/*.c) uiFlags=(-U__ELF__) ;;
               esac
               case "$arg" in
-                */ba006ec0627757f1e1b53ea642fc2f28ef4b506ee068c5f06714096e9d806da4/linux/shell_linux.c|\
-                */ba006ec0627757f1e1b53ea642fc2f28ef4b506ee068c5f06714096e9d806da4/linux/wgpu_linux.c)
+                */${uiHash}/linux/shell_linux.c|\
+                */${uiHash}/linux/wgpu_linux.c)
                   uiPatchRoot="$(realpath -- "$(dirname -- "$arg")/..")" ;;
               esac
             done
