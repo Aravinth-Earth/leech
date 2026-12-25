@@ -16,10 +16,21 @@ exe="$app/Contents/MacOS/Leech"
 if [ "$#" = 1 ]; then
     install -m 755 "$1" "$exe"
 else
-    blood pkg fetch
-    blood build leech.main --release -o "$exe"
+    export BLOOD_CPU=generic MACOSX_DEPLOYMENT_TARGET=15.0
+    blood pkg fetch --frozen
+    blood build leech.main --release --target macos-arm64 -o "$stage/arm64"
+    # Full LTO resolves cross-module references before the Intel linker runs.
+    blood build leech.main --release --target macos-x64 --lto full -o "$stage/x86_64"
+    lipo -create "$stage/arm64" "$stage/x86_64" -output "$exe"
+    lipo "$exe" -verify_arch arm64
+    lipo "$exe" -verify_arch x86_64
 fi
-lipo "$exe" -verify_arch arm64
+# Wrapping an existing single-architecture build is still supported.
+architectures=$(lipo -archs "$exe")
+for arch in $architectures; do
+    case "$arch" in arm64|x86_64) ;; *) echo "Unsupported Mac architecture: $arch" >&2; exit 1 ;; esac
+    test "$(xcrun vtool -arch "$arch" -show-build "$exe" | awk '/platform/ { print $2 }')" = MACOS
+done
 icons="$stage/Leech.iconset"
 mkdir -p "$icons" "$app/Contents/Resources"
 sips -s format png packaging/Leech.svg --out "$stage/master.png" >/dev/null
@@ -58,7 +69,7 @@ mkdir -p "$agents"
 cp packaging/com.github.cyriltovena.leech.menu.plist "$agents/"
 plutil -lint "$app/Contents/Info.plist" "$agents"/*.plist
 codesign --force --sign - "$app"
-codesign --verify --strict "$app"
+codesign --verify --all-architectures --strict "$app"
 if [ -e dist/Leech.app ]; then
     mv dist/Leech.app "$stage/previous.app"
 fi
