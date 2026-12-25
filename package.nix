@@ -94,6 +94,7 @@ pkgs.llvmPackages.stdenv.mkDerivation {
         pkgs.git
         pkgs.glib
         pkgs.xdg-utils
+        pkgs.zenity
       ]
     }
   '';
