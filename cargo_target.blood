@@ -1,0 +1,62 @@
+/// Only a direct child of the project or of its parent is recognized. The declared
+/// path is compared with already inventoried items, never opened or added to the scan.
+namespace leech
+
+priv fn declared_target(project: str, bytes: [u8]) -> Option<str> {
+    let doc = try { toml.parse_bytes_with(bytes, .V1_0)? } catch { toml.Error { .. } => return .None }
+    if doc.get("include") is .Some(_) { return .None }
+    let .Some(build) = doc.get_table("build") else { return .None }
+    let .Some(raw) = build.get_str("target-dir") else { return .None }
+    let parts = std.text.replace(raw, "\\", "/").split("/")
+    let base = project.clone()
+    if parts.len() == 2 && parts[0] == ".." {
+        base = try { std.path.parent_in(.Windows, project)? } catch { NotFound {} => return .None }
+    } else if parts.len() != 1 { return .None }
+    let leaf = parts[parts.len() - 1]
+    if leaf == "" || leaf == "." || leaf == ".." || leaf.contains(":") || leaf.contains("{") { return .None }
+    let target = windows_root(leaf, base)
+    if windows_project_root(target) { .Some(move target) } else { .None }
+}
+
+priv fn win_present(fd: std.os.BorrowedFd, directory: bool) -> bool needs { Folder } {
+    if std.os.target_os() != 2 { return false }
+    std.os.with_win32_handle(fd, |h: u64| -> bool {
+        let info = WinCaseInfo {}
+        Folder.case_info(h, 9, mut info, 8) != 0 && !win_skip(info.flags) && (info.flags & 0x40) == 0 && ((info.flags & 16) != 0) == directory
+    }) ?? false
+}
+
+/// Walk local path components by handle; an inaccessible, reparse or offline
+/// component leaves the original category unchanged. Never resolve a config-supplied path here.
+priv fn win_cargo_target(folder: str, legacy: bool, modern: bool) -> Option<str> needs { std.os.Libc, Folder } {
+    if std.os.target_os() != 2 || folder.len() < 4 || folder.byte(1) != 58 || folder.byte(2) != 47 { return .None }
+    let project = try { std.path.parent_in(.Windows, folder)? } catch { NotFound {} => return .None }
+    try {
+        let dir = std.os.DirFd.open_dir_nofollow(folder[0..3].clone())?
+        defer std.os.DirFd.close_quiet(move dir)
+        for component in folder[3..folder.len()].clone().split("/") {
+            if !win_present(dir.borrow(), true) || component == "" || component == "." || component == ".." || component.contains(":") { return .None }
+            let sub = dir.open_dir_at_nofollow(component)?
+            std.os.DirFd.close_quiet(move dir)
+            dir = move sub
+        }
+        if !win_present(dir.borrow(), true) { return .None }
+        // Cargo prefers the extensionless file. Never fall back on any error except absence.
+        let name = "config"
+        if !legacy {
+            if !modern { return .None }
+            let absent = try { let _ = dir.fstatat("config", std.os.AT_SYMLINK_NOFOLLOW)?; false } catch { std.os.Errno { code } => code == std.os.ENOENT }
+            if !absent { return .None }
+            name = "config.toml"
+        }
+        let file = dir.open_at_bytes(name, std.os.o_nofollow(), 0)?
+        defer std.os.close_quiet(move file)
+        if !win_present(file.borrow(), false) { return .None }
+        let size = std.sys.stat_size(file.fstat()?)
+        if size <= 0 || size > 16384 { return .None }
+        let buf = std.bytes.Bytes.zeroed(size.to_u64() + 1)
+        let n = { let dst: [u8] = buf.slice_mut(0, buf.len()); file.read(mut dst)? }
+        if n != size.to_u64() { return .None }
+        declared_target(project, buf.view_range(0, n))
+    } catch { std.os.Errno { .. } => .None }
+}

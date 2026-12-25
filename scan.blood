@@ -104,7 +104,7 @@ priv fn entry_at(raw: [u8], at: u64) -> Entry {
 pub const NONE: u32 = 0xFFFF_FFFF
 
 /// A folder to list.
-priv struct Work { id: u32, path: std.bytes.Bytes, identity: EntryId = EntryId {} }
+priv struct Work { id: u32, path: std.bytes.Bytes, cargo_project: u32 = NONE, identity: EntryId = EntryId {} }
 
 /// One listed folder. Its own entries are `kids[kids_at..kids_end]` and `links[links_at..links_end]`.
 @derive(Copy) priv struct Listed {
@@ -132,7 +132,7 @@ priv struct Work { id: u32, path: std.bytes.Bytes, identity: EntryId = EntryId {
 /// once, so only the first one found counts.
 @derive(Copy) priv struct Link { shared: u64, id: u32, bytes: u64 }
 
-pub struct Batch { listed: Vec<Listed>, kids: Vec<Kid>, links: Vec<Link>, names: std.bytes.Bytes, file_ids: Vec<(u32, EntryId)> = [] }
+pub struct Batch { cargo_targets: Vec<(u32,str)> = [], listed: Vec<Listed>, kids: Vec<Kid>, links: Vec<Link>, names: std.bytes.Bytes, file_ids: Vec<(u32, EntryId)> = [] }
 
 fn Batch.new() -> Batch { Batch { listed: [], kids: [], links: [], names: std.bytes.Bytes.new() } }
 

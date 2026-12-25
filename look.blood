@@ -566,6 +566,7 @@ priv fn vague(name: str) -> bool {
 /// What to call an item in a list: the tool or app that owns a cache, the project for a build
 /// folder, else the folder itself.
 pub fn title(d: Disk, it: Item) -> str {
+    if it.configured { return d.name(it.node) }
     if (!it.kind.in_project() && d.name(it.node) != "Pods") || vague(d.name(it.node)) {
         let at = it.node
         while vague(d.name(at)) && d.parent(at) != 0 { at = d.parent(at) }
@@ -733,7 +734,7 @@ priv fn card(a: App, d: Disk, node: u32, mut v: ui.View<Msg>, w: f32) {
         }
         if item is .Some(it) {
             if !a.reading && it.kind != .Tree { v.text("age", "Last change ${age_text(it.age_days(d.now))}", font(mut v, 12.5, ui.FACE_REGULAR, 0.72)) }
-            v.text("back", if it.kind == .Tree { "Review only · no files will move" } else if d.bloat(node) == 0 { "Outside the current filters" } else { it.kind.remedy() }, font(mut v, 12.5, ui.FACE_REGULAR, 0.72))
+            v.text("back", if it.kind == .Tree { "Review only · no files will move" } else if d.bloat(node) == 0 { "Outside the current filters" } else if it.configured { "Configured Cargo target · may be shared" } else { it.kind.remedy() }, font(mut v, 12.5, ui.FACE_REGULAR, 0.72))
         } else {
             v.text_box("back", selection_hint(a, node), .Fixed(w - 34.0), .Hug, font(mut v, 12.5, ui.FACE_REGULAR, 0.78))
         }

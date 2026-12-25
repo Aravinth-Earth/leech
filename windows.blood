@@ -20,7 +20,7 @@ priv fn win_time(high: u32, low: u32) -> u32 {
 /// Skip reparse points, offline items and cloud placeholders that require a recall.
 priv fn win_skip(attrs: u32) -> bool { (attrs & 0x0044_1400) != 0 }
 
-@repr(C) priv struct WinCaseInfo { flags: u32 = NONE }
+@repr(C) priv struct WinCaseInfo { flags: u32 = NONE, tag: u32 = 0 }
 
 /// FileCaseSensitiveInfo is per containing directory. Failure keeps exact-name behavior.
 priv fn win_case_flags(path: [u16]) -> u32 needs { Folder } {
@@ -54,6 +54,8 @@ fn Scan.list_windows(s: Scan, job: Work, mut me: Listed, mut mine: Vec<Work>, mu
     let handle = Folder.first(pattern.view_of(), mut data)
     if handle == 0xFFFF_FFFF_FFFF_FFFF { me.denied = Folder.last_error() != 2; return }
     defer { let _ = Folder.close_find(handle) }
+    let cargo_kid = NONE
+    let (config, modern) = (false, false)
     let aliases: u16 = 0
     loop {
         if s.stop.load(.Acquire) { break }
@@ -72,6 +74,7 @@ fn Scan.list_windows(s: Scan, job: Work, mut me: Listed, mut mine: Vec<Work>, mu
                     let path = std.bytes.Bytes.with_capacity(prefix.len() + name.len())
                     path.push_str(prefix)
                     path.push_str(name)
+                    if name == ".cargo" { cargo_kid = mine.len().to_u32() }
                     mine.push(Work { id, path })
                 } else {
                     if mark != CARGO && ascii_name(name, "cargo.toml") { aliases = aliases | CARGO }
@@ -84,6 +87,9 @@ fn Scan.list_windows(s: Scan, job: Work, mut me: Listed, mut mine: Vec<Work>, mu
                     }
                     let size = (data.size_hi.to_u64() << 32) | data.size_lo.to_u64()
                     let modified = win_time(data.write_hi, data.write_lo)
+                    if job.cargo_project != NONE && size > 0 && size <= 16384 {
+                        if name == "config" { config = true } else if name == "config.toml" { modern = true }
+                    }
                     me.files += 1
                     me.newest = std.num.max(me.newest, modified)
                     if size < BIG_FILE { me.loose += size } else {
@@ -97,6 +103,13 @@ fn Scan.list_windows(s: Scan, job: Work, mut me: Listed, mut mine: Vec<Work>, mu
     }
     if aliases != 0 && !me.denied && !s.stop.load(.Acquire) {
         me.marks = me.marks | win_cargo_alias_marks(aliases, (me.marks & CARGO) != 0, win_case_flags(wide.view_of()))
+    }
+    if me.denied || s.stop.load(.Acquire) { return }
+    if cargo_kid != NONE && (me.marks & CARGO) != 0 && (me.marks & BARE) != BARE && windows_project_root(folder) {
+        mine[cargo_kid.to_u64()].cargo_project = job.id
+    }
+    if job.cargo_project != NONE && (config || modern) && win_case_flags(wide.view_of()) == 0 {
+        if win_cargo_target(folder, config, modern) is .Some(target) { out.cargo_targets.push((job.cargo_project, move target)) }
     }
 }
 
