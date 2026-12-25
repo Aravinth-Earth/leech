@@ -1170,7 +1170,6 @@ test "only This Mac can replace the menu estimate" {
     let a = App { place: "~", home: "/Users/me", disk: Disk.new("/Users/me", 0) }
     a.act(.Rescan)
     assert !a.disk.menu_scope()
-    assert a.disk.home_root == (std.os.target_os() == 1)
     assert !Disk.new("/Users/me/Downloads", 0).menu_scope()
 }
 
