@@ -40,8 +40,15 @@ if ($result -notmatch '^5 files,' -or $result -notmatch '2 items' -or $result -n
 if ($result -notmatch '(?m)^Sizes are logical file lengths, not estimates of space freed\.\r?$') { throw 'Missing Windows logical size explanation' }
 $checkout = (New-Item -Type Directory -Path "$sample/feature").FullName
 [IO.File]::WriteAllText("$checkout/.git", 'gitdir: C:\example\.git\worktrees\feature')
+# A skipped child hides only the enclosing cache, not its fully scanned sibling.
+$null = New-Item -ItemType Directory -Path "$modules/package"
+$null = New-Item -ItemType Junction -Path "$modules/package/opaque" -Target "$sample/valid"
 Invoke-LeechTest '--time' "$ir/worktree.txt"
-if ((Get-Content "$ir/worktree.txt" -Raw) -notmatch '1 linked worktrees') { throw 'Worktree not recognized' }
+$partial = Get-Content "$ir/worktree.txt" -Raw
+if ($partial -match '(?m)^.*\tnode_modules\s*$' -or $partial -notmatch '(?m)^\s*5 B\t1\tRust builds\s*$' -or $partial -notmatch '^6 files, [^\r\n]*\b0 private,') {
+    throw 'A skipped subtree must exclude its enclosing cache without hiding the unaffected Rust build or adding a permission failure'
+}
+if ($partial -notmatch '1 linked worktrees') { throw 'Worktree not recognized' }
 # Cargo aliases belong to the containing directory, not to the volume or the scan root.
 & {
     $sample = Join-Path $ir ("leech-cargo-case-" + [guid]::NewGuid())
