@@ -65,7 +65,9 @@ For local development with Blood 0.0.23 already installed, run `nix develop`, th
 
 ## Windows preview
 
-Use Windows 10 or 11 on a processor that supports x86-64-v3; AVX2 alone is not sufficient. Extract the Windows zip from [Releases](https://github.com/cyriltovena/leech/releases). Open **Leech.exe** to scan your user profile. The preview is unsigned. If Windows reports a missing VCRUNTIME140.dll, install the [Microsoft Visual C++ x64 runtime](https://aka.ms/vc14/vc_redist.x64.exe). You can also drag a folder onto the executable or use PowerShell.
+Use Windows 10 or 11 on a processor that supports x86-64-v3; AVX2 alone is not sufficient. Extract the Windows zip from [Releases](https://github.com/cyriltovena/leech/releases). Open **Leech.exe** to scan your user profile. If the profile is unavailable, Leech starts on the system drive. The preview is unsigned. If Windows reports a missing VCRUNTIME140.dll, install the [Microsoft Visual C++ x64 runtime](https://aka.ms/vc14/vc_redist.x64.exe).
+
+Choose **This PC** to see drives, **Folder…** (`Ctrl+O`) to start at the current folder, or **Home** to return to your profile. Select a drive or folder and click **Scan**. Leech keeps your current map if you cancel or the folder is inaccessible. You can also drag a folder onto the executable or pass a path in PowerShell.
 
 ```powershell
 .\Leech.exe "D:\Projects"

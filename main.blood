@@ -5,7 +5,7 @@ pub fn main() -> u8 {
     provide { std.sys.Host, std.sys.FsSys, std.os.Libc, Folder, ui.WindowHost, transfusion.Native, Skin, Volume, std.tasks.Tasks = std.tasks.PoolTasks } {
         let args = std.os.args()
         let win = std.os.target_os() == 2
-        let home = if win { std.text.replace(std.sys.Env.var("USERPROFILE") ?? "C:/", "\\", "/") } else { std.sys.Env.var("HOME") ?? (if std.os.linux() { "" } else { "/" }) }
+        let home = if win { std.text.replace(std.sys.Env.var("USERPROFILE") ?? "", "\\", "/") } else { std.sys.Env.var("HOME") ?? (if std.os.linux() { "" } else { "/" }) }
         if std.os.target_os() == 1 && args.len() == 1 {
             if args[0] == "--menu-bar" { return Skin.menu_bar().to_u8() }
             if args[0] == "--menu-scan" {
@@ -13,7 +13,7 @@ pub fn main() -> u8 {
                 return time_scan(real_root("/"), seconds_now(), true)
             }
         }
-        let root = if !args.is_empty() { args[0].clone() } else if win { home.clone() }
+        let root = if !args.is_empty() { args[0].clone() } else if win { windows_start(home) }
             else if std.os.linux() { linux_start(home) } else { "/" }
         if win {
             let cwd = try { std.sys.cwd()? } catch { std.sys.IoError { .. } => home.clone() }
@@ -26,7 +26,7 @@ pub fn main() -> u8 {
         } else if !root.starts_with("/") { root = std.path.normalize(std.path.join(std.sys.Env.var("PWD") ?? "/", root)) }
         if !(std.sys.Fs.exists(root) ?? false) { std.sys.Stdio.eprintln("leech: $root does not exist"); return 1 }
         let now = seconds_now()
-        let app = App { place: short_place(root, home), home: home.clone(), whole: root == "/" || win && root.len() == 3 && root.ends_with(":/"), disk: Disk.new(real_root(root), now), space: space_of(root) }
+        let app = App { place: short_place(root, home), home: home.clone(), whole: root == "/" || win && drive_root(root), disk: Disk.new(real_root(root), now), space: space_of(root) }
         if args.len() > 1 && args[1] == "--render" { return leech.shots.run(move app, args.view_of()[2..args.len()]) }
         if args.len() > 1 && args[1] == "--time" { return time_scan(app.disk.root, now, false) }
         let jobs: std.sync.Channel<Job> = std.sync.Channel.unbounded()
@@ -140,7 +140,7 @@ fn work_off(jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>, home: 
                 let _ = results.try_send(.Navigated(move result))
             }
             .Navigate { path, mount } => {
-                let result = linux_location(path, mount)
+                let result = if std.os.target_os() == 2 { windows_location(path) } else { linux_location(path, mount) }
                 let _ = results.try_send(.Navigated(move result))
             }
             .Check { node, path, online } => {
@@ -322,7 +322,14 @@ fn turn(mut app: App, mut updates: UpdateFlow, mut sh: ui.Window, mut scene: ui.
             scene.invalidate()
         }
         let again = false
-        for j in std.mem.replace(mut app.jobs, []) { if j is .Scan { again = true } else { let _ = jobs.try_send(j.clone()) } }
+        for j in std.mem.replace(mut app.jobs, []) {
+            if j is .Scan { again = true }
+            else if std.os.target_os() == 2 && j is .Browse { path } {
+                // The native dialog belongs to this window. Validate the result on the worker.
+                app.pick_windows(sh.core.host_handle(), path, jobs)
+                scene.invalidate()
+            } else { let _ = jobs.try_send(j.clone()) }
+        }
         if again { return .Rescan }
         // Merges for at most a third of a frame, so the map stays smooth while the disk pours in.
         if app.reading {

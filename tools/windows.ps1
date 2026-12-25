@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 $ir = (Resolve-Path ir-win).Path
 # Blood's bootstrap script only links the standard library. Add pkg/ui's Win32 libraries.
 $script = Get-Content "$ir/bootstrap.ps1" -Raw
-$libs = 'd3d12 dxgi dwrite dcomp dwmapi imm32 ole32 oleaut32 dxguid user32 gdi32'
+$libs = 'd3d12 dxgi dwrite dcomp dwmapi imm32 ole32 oleaut32 shell32 uuid dxguid user32 gdi32'
 $extra = ($libs.Split(' ') | ForEach-Object { "'-l$_'" }) -join ' '
 $marker = 'blood0.res @sysLibs'
 if (!$script.Contains($marker)) { throw 'Unknown Blood link command' }
@@ -78,6 +78,45 @@ try {
     $app.Refresh()
     if (!$app.MainWindowHandle -or !$app.Responding) { throw 'Missing or unresponsive window' }
     Write-Host "Window ready: $($app.MainWindowTitle)"
+    # Invoke the actual header controls. Restrict dialog lookup to this fixture process.
+    Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+    Add-Type -Namespace LeechTest -Name Native -MemberDefinition @'
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        public static extern System.IntPtr GetWindow(System.IntPtr owner, uint command);
+'@
+    $owner = $app.MainWindowHandle
+    $window = [Windows.Automation.AutomationElement]::FromHandle($owner)
+    function Wait-LeechButton([string]$Name) {
+        $condition = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $Name)
+        $timer = [Diagnostics.Stopwatch]::StartNew()
+        do {
+            $element = $window.FindFirst('Descendants', $condition)
+            if ($element -and $element.Current.IsEnabled) { return $element }
+            Start-Sleep -Milliseconds 100
+        } while ($timer.Elapsed.TotalSeconds -lt 15 -and !$app.HasExited)
+        throw "Missing Leech control: $Name"
+    }
+    foreach ($name in @('This PC', 'Folder…')) {
+        $button = Wait-LeechButton $name
+        $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+        # The modal picker is an owned popup, not necessarily a desktop UIA child.
+        $timer = [Diagnostics.Stopwatch]::StartNew()
+        do {
+            Start-Sleep -Milliseconds 100
+            $popup = [LeechTest.Native]::GetWindow($owner, 6) # GW_ENABLEDPOPUP
+        } while (($popup -eq [IntPtr]::Zero -or $popup -eq $owner) -and $timer.Elapsed.TotalSeconds -lt 15 -and !$app.HasExited)
+        if ($popup -eq [IntPtr]::Zero -or $popup -eq $owner) {
+            $labels = $window.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }
+            throw "No picker for $name. Leech controls: $($labels -join ', ')"
+        }
+        $dialog = [Windows.Automation.AutomationElement]::FromHandle($popup)
+        if ($dialog.Current.ProcessId -ne $app.Id -or $dialog.Current.ClassName -ne '#32770') {
+            throw "Unexpected popup: $($dialog.Current.ClassName) $($dialog.Current.Name)"
+        }
+        $dialog.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern).Close()
+        $null = Wait-LeechButton 'Home'
+        Write-Host "Opened and cancelled $name"
+    }
     if (!$app.CloseMainWindow() -or !$app.WaitForExit(15000) -or $app.ExitCode -ne 0) {
         throw 'The window did not close normally'
     }
