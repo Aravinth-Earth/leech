@@ -17,6 +17,17 @@ Pass a folder to limit the scan. Use `leech /` for **This Mac**. macOS can restr
 
 The [Homebrew formula](https://github.com/cyriltovena/homebrew-tap) installs a prebuilt command with an ad hoc signature. The binary has no Apple notarization.
 
+## Mac menu bar
+
+Choose **Leech → Show Leech in Menu Bar**, or run `leech --menu-bar`. Click the drop to check the free space on your startup disk. [View the panel](docs/menu-bar.png). The value refreshes once a minute, when the Mac wakes and when you open the panel. You can close the map without stopping the menu bar.
+
+- **Scan now** scans **This Mac** once, using the same data volume as `leech /`. You can cancel the scan. A completed **This Mac** map scan also updates the estimate. Scans of individual folders leave it unchanged. Opening the panel never starts a scan.
+- **Cleanup estimate** counts suggested folders before map filters. The meter shows used space in burgundy, the cleanup estimate in bright red and free space in white. It excludes personal selections, Git worktrees and the Trash. A partial scan missed some paths. The estimate can differ from the space you recover.
+- **Review in Leech** opens the **This Mac** map. Moving items to the Trash clears the old estimate. Emptying the Trash is separate.
+- **Start at login** is optional in the packaged app. **Quit menu bar** stops the current session.
+
+Leech stores only the summary, the scan time and a free space reading in `~/Library/Application Support/com.github.cyriltovena.leech`. It suggests a new scan if available space drops by at least 10 GB. It never schedules a background disk scan.
+
 ## Linux with Nix
 
 From this checkout, run the graphical explorer or print a scan summary:

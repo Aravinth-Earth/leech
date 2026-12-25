@@ -1,6 +1,9 @@
 #import <AppKit/AppKit.h>
 
+void leech_install_menu_command(void);
+
 void leech_set_dock_icon(void) {
+    leech_install_menu_command();
     // The .app already has a multi-resolution icon. The standalone command has no resources.
     if ([NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleIconFile"]) return;
 

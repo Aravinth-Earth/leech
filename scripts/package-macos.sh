@@ -53,7 +53,10 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 </dict>
 </plist>
 PLIST
-plutil -lint "$app/Contents/Info.plist"
+agents="$app/Contents/Library/LaunchAgents"
+mkdir -p "$agents"
+cp packaging/com.github.cyriltovena.leech.menu.plist "$agents/"
+plutil -lint "$app/Contents/Info.plist" "$agents"/*.plist
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
 if [ -e dist/Leech.app ]; then
