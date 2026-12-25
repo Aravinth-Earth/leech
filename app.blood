@@ -50,6 +50,7 @@ pub struct App {
     disk: Disk
     review: bool = false
     flow: Flow = Flow {}
+    liquid: bool = false
     bars: [Bar; 15] = [Bar {}; 15]
     /// The disk is still being read.
     reading: bool = false
@@ -452,7 +453,7 @@ pub fn App.act(mut a: App, msg: Msg) {
                 }
                 if force > 0.0 {
                     if a.cells[i].level > 0.0 { a.cells[i].splash(x - r.x, force) }
-                    else if a.cells[i].node != REST && std.os.target_os() == 1 {
+                    else if a.cells[i].node != REST && (std.os.target_os() == 1 || a.liquid) {
                         a.cells[i].contact = (x - r.x) / r.w
                         a.cells[i].contact_y = (y - r.y) / r.h
                         a.cells[i].light = 1.0
@@ -622,7 +623,7 @@ fn App.start_scan(mut a: App, root: str, now: u32) {
 
 /// Use the same denominator for all rows, even during a partial scan.
 fn App.advance_bars(mut a: App, dt: f32) -> bool {
-    if !a.flow.enabled || a.filters.trees { return false }
+    if !a.liquid || a.filters.trees { return false }
     let most: u64 = 1
     for sum in a.disk.sums { most = std.num.max(most, sum.bytes) }
     let moving = false

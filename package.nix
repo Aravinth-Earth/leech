@@ -48,7 +48,7 @@ let
           pkgs.cacert
         ];
         outputHashMode = "recursive";
-        outputHash = "sha256-dWHGgtjzCjtlCl1BoHmGxcFwsxQi7QhniG6XZMq5iVg=";
+        outputHash = "sha256-k+nLsBI7OAgTxuKZfwueVd6as89k5TThXZWIOUp1tPQ=";
       }
       ''
         export HOME=$TMPDIR/home XDG_CACHE_HOME=$TMPDIR/cache
@@ -89,6 +89,8 @@ pkgs.llvmPackages.stdenv.mkDerivation {
   '';
   installPhase = ''
     install -Dm755 leech $out/bin/leech
+    install -Dm644 ${./LICENSE} $out/share/licenses/leech/LICENSE
+    install -Dm644 ${./tools/blood-ui.LICENSE} $out/share/licenses/leech/Blood-UI.LICENSE
     wrapProgram $out/bin/leech --prefix PATH : ${
       lib.makeBinPath [
         pkgs.git
