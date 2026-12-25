@@ -105,22 +105,61 @@ static NSColor *rgb(int c) {
                                 blue:(c & 255) / 255.0 alpha:1];
 }
 
+static void fillLiquid(NSRect rect, NSColor *bottom, NSColor *top) {
+    NSGradient *gradient = [[NSGradient alloc] initWithStartingColor:bottom endingColor:top];
+    [gradient drawInRect:rect angle:90];
+    CGFloat w = NSWidth(rect), h = NSHeight(rect);
+    NSBezierPath *shine = [NSBezierPath bezierPath];
+    [shine moveToPoint:NSMakePoint(0, 0.48 * h)];
+    [shine curveToPoint:NSMakePoint(w, 0.56 * h)
+          controlPoint1:NSMakePoint(0.35 * w, 0.9 * h) controlPoint2:NSMakePoint(0.65 * w, 0.26 * h)];
+    [shine lineToPoint:NSMakePoint(w, h)];
+    [shine lineToPoint:NSMakePoint(0, h)];
+    [[NSColor.whiteColor colorWithAlphaComponent:0.16] setFill];
+    [shine fill];
+}
+
+static NSImage *menuDrop(void) {
+    NSImage *image = [NSImage imageWithSize:NSMakeSize(16, 18) flipped:NO drawingHandler:^BOOL(NSRect rect) {
+        NSBezierPath *drop = [NSBezierPath bezierPath];
+        [drop moveToPoint:NSMakePoint(8, 17.5)];
+        [drop curveToPoint:NSMakePoint(14.5, 6.5) controlPoint1:NSMakePoint(9, 15.5) controlPoint2:NSMakePoint(14.5, 10)];
+        [drop curveToPoint:NSMakePoint(8, 0.5) controlPoint1:NSMakePoint(14.5, 3) controlPoint2:NSMakePoint(11.5, 0.5)];
+        [drop curveToPoint:NSMakePoint(1.5, 6.5) controlPoint1:NSMakePoint(4.5, 0.5) controlPoint2:NSMakePoint(1.5, 3)];
+        [drop curveToPoint:NSMakePoint(8, 17.5) controlPoint1:NSMakePoint(1.5, 10) controlPoint2:NSMakePoint(7, 15.5)];
+        [drop closePath];
+        [drop addClip];
+        fillLiquid(rect, rgb(0x940326), rgb(0xff263d));
+        [[NSColor.whiteColor colorWithAlphaComponent:0.65] setStroke];
+        NSBezierPath *glint = [NSBezierPath bezierPath];
+        [glint moveToPoint:NSMakePoint(4, 8)];
+        [glint curveToPoint:NSMakePoint(5.5, 3.5) controlPoint1:NSMakePoint(3.5, 6) controlPoint2:NSMakePoint(4, 4.5)];
+        glint.lineCapStyle = NSLineCapStyleRound;
+        [glint stroke];
+        return YES;
+    }];
+    image.accessibilityDescription = @"Leech free space";
+    return image;
+}
+
 @interface LeechMeter : NSView
 @property double used, cleanup;
 @end
 
 @implementation LeechMeter
 - (void)drawRect:(NSRect)dirty {
-    CGFloat w = self.bounds.size.width;
-    [[NSBezierPath bezierPathWithRoundedRect:self.bounds xRadius:5 yRadius:5] addClip];
+    CGFloat w = NSWidth(self.bounds), h = NSHeight(self.bounds);
+    [[NSBezierPath bezierPathWithRoundedRect:self.bounds xRadius:h / 2 yRadius:h / 2] addClip];
     [rgb(0xfff7f2) setFill];
     NSRectFill(self.bounds);
-    [rgb(0xa8989e) setFill];
-    NSRectFill(NSMakeRect(0, 0, w * self.used, 9));
+    if (self.used <= 0) return;
+    NSRect used = NSMakeRect(0, 0, w * self.used, h);
+    [NSBezierPath clipRect:used];
+    fillLiquid(used, rgb(0x571328), rgb(0x9c354b));
     if (self.cleanup > 0) {
         CGFloat width = w * MIN(self.used, self.cleanup);
-        NSGradient *red = [[NSGradient alloc] initWithStartingColor:rgb(0xfc2144) endingColor:rgb(0xff8375)];
-        [red drawInRect:NSMakeRect(w * self.used - width, 0, width, 9) angle:0];
+        [NSBezierPath clipRect:NSMakeRect(NSMaxX(used) - width, 0, width, h)];
+        fillLiquid(used, rgb(0xef0730), rgb(0xff6655));
     }
 }
 @end
@@ -168,7 +207,7 @@ static NSColor *rgb(int c) {
     name.font = [NSFont fontWithName:@"Georgia" size:22] ?: name.font;
     [self label:@"This Mac" frame:NSMakeRect(177, 305, 151, 18) size:12 bold:NO].alignment = NSTextAlignmentRight;
     self.freeLabel = [self label:@"" frame:NSMakeRect(18, 245, 310, 45) size:33 bold:YES];
-    self.meter = [[LeechMeter alloc] initWithFrame:NSMakeRect(18, 230, 310, 9)];
+    self.meter = [[LeechMeter alloc] initWithFrame:NSMakeRect(18, 228, 310, 12)];
     [self.view addSubview:self.meter];
     self.totalLabel = [self label:@"" frame:NSMakeRect(18, 203, 310, 19) size:13 bold:NO];
     NSBox *line = [[NSBox alloc] initWithFrame:NSMakeRect(18, 192, 310, 1)];
@@ -299,9 +338,7 @@ static NSColor *rgb(int c) {
 
 - (void)start {
     self.item = [NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
-    NSImage *drop = [NSImage imageWithSystemSymbolName:@"drop.fill" accessibilityDescription:@"Leech free space"];
-    drop.template = YES;
-    self.item.button.image = drop;
+    self.item.button.image = menuDrop();
     self.item.button.imagePosition = NSImageLeft;
     self.item.button.font = [NSFont monospacedDigitSystemFontOfSize:13 weight:NSFontWeightMedium];
     self.item.button.target = self;
@@ -330,10 +367,10 @@ uint32_t leech_menu_bar(void) {
                         O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0600);
         if (lock < 0) return 1;
         if (flock(lock, LOCK_EX | LOCK_NB) != 0) {
-        BOOL duplicate = errno == EWOULDBLOCK;
-        close(lock);
-        return duplicate ? 0 : 1;
-    }
+            BOOL duplicate = errno == EWOULDBLOCK;
+            close(lock);
+            return duplicate ? 0 : 1;
+        }
         [NSApplication sharedApplication];
         [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
         leech_set_dock_icon();
