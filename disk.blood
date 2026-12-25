@@ -60,6 +60,7 @@ pub struct Disk {
     folder_ids: std.Map<u32, EntryId> = std.Map.new()
     file_ids: std.Map<u32, EntryId> = std.Map.new()
     cargo_targets: Vec<(u32,str)> = []
+    cache_tags: std.Set<u32> = std.Set.new()
     counted: std.Set<u64> = std.Set.new()
     sums: [Sum; 15] = [Sum {}; 15]
     files: u64 = 0
@@ -100,6 +101,7 @@ priv fn Disk.add_folder(mut d: Disk, b: Batch, l: Listed) -> bool {
     let i = l.id.to_u64()
     if i >= d.nodes.len() || d.nodes[i].role == UNSEEN { return false }
     d.nodes[i].marks = l.marks
+    if l.cache_tag { let _ = d.cache_tags.insert(l.id) }
     if (l.marks & BARE) == BARE { d.nodes[i].marks = l.marks | GIT }
     if (l.marks & LINKED) != 0 { d.trees.push(l.id) }
     d.nodes[i].newest = std.num.max(d.nodes[i].newest, l.newest)
@@ -235,16 +237,19 @@ pub fn Disk.finish(mut d: Disk) {
         for (project, path) in move std.mem.replace(mut d.cargo_targets, []) {
             if project.to_u64() >= d.nodes.len() { continue }
             let origin = d.nodes[project.to_u64()]
-            if origin.role == PROJECT && !origin.incomplete { let _ = targets.insert(move path) }
+            if origin.dir && (origin.marks & CARGO) != 0 && (origin.marks & BARE) != BARE && origin.role == PROJECT && !origin.incomplete {
+                let _ = targets.insert(move path)
+            }
         }
         for ix in 0..d.items.len() {
             let it = d.items[ix]
-            if it.kind == .Caches && (d.nodes[it.node.to_u64()].marks & CACHE_TAG) != 0 && targets.contains(d.path(it.node)) {
+            if it.kind == .Caches && (d.nodes[it.node.to_u64()].marks & CACHE_TAG) != 0 && d.cache_tags.contains(it.node) && targets.contains(d.path(it.node)) {
                 d.items[ix].kind = .Rust
                 d.items[ix].configured = true
             }
         }
     }
+    d.cache_tags = std.Set.new()
     d.sort()
     // The scan also marked descendants inside a cache. Only its root
     // and ancestors participate in subsequent filter updates.

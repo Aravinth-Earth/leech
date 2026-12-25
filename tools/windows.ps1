@@ -69,26 +69,52 @@ if ($partial -notmatch '1 linked worktrees') { throw 'Worktree not recognized' }
 # A shared target only changes the label of an existing tagged cache.
 & {
     $sample = Join-Path $ir ("leech-cargo-config-" + [guid]::NewGuid())
-    foreach ($path in 'project/.cargo','project/target','shared-cache','other-cache') {
+    foreach ($path in 'project/.cargo','project/target','other-project/.cargo','shared-cache','other-cache') {
         $null = New-Item -ItemType Directory -Force -Path "$sample/$path"
     }
+    $tag = 'Signature: 8a477f597d28d172789f06886806bc55'
     [IO.File]::WriteAllText("$sample/project/Cargo.toml", '[workspace]')
+    [IO.File]::WriteAllText("$sample/other-project/Cargo.toml", '[package]')
     [IO.File]::WriteAllText("$sample/project/target/a", 'a')
-    foreach ($cache in 'shared-cache','other-cache') {
-        [IO.File]::WriteAllText("$sample/$cache/CACHEDIR.TAG", 'Signature: 8a477f597d28d172789f06886806bc55')
-    }
-    $config = "$sample/project/.cargo/config.toml"
-    [IO.File]::WriteAllText($config, 'build.target-dir = "../shared-cache"')
+    [IO.File]::WriteAllText("$sample/shared-cache/CACHEDIR.TAG", $tag)
+    [IO.File]::WriteAllBytes("$sample/shared-cache/a", [byte[]]::new(10))
+    [IO.File]::WriteAllText("$sample/other-cache/CACHEDIR.TAG", $tag)
+    [IO.File]::WriteAllBytes("$sample/other-cache/b", [byte[]]::new(30))
+    [IO.File]::WriteAllText("$sample/project/.cargo/config.toml", 'build.target-dir = "../shared-cache"')
+    [IO.File]::WriteAllText("$sample/other-project/.cargo/config.toml", 'build.target-dir = "../shared-cache"')
     Invoke-LeechTest '--time' "$ir/configured.txt"
-    if ((Get-Content "$ir/configured.txt" -Raw) -notmatch '(?m)^\s*44 B\t2\tRust builds\s*$') { throw 'Configured target not identified' }
+    $configured = Get-Content "$ir/configured.txt" -Raw
+    if ($configured -notmatch '(?m)^\s*54 B\t2\tRust builds\s*$' -or $configured -notmatch '(?m)^\s*73 B\t1\tApp caches\s*$') {
+        throw 'Configured target not identified'
+    }
     [IO.File]::WriteAllText("$sample/project/.cargo/config", '[build')
+    Invoke-LeechTest '--time' "$ir/shared.txt"
+    $shared = Get-Content "$ir/shared.txt" -Raw
+    if ($shared -notmatch '(?m)^\s*54 B\t2\tRust builds\s*$' -or $shared -notmatch '(?m)^\s*73 B\t1\tApp caches\s*$') {
+        throw 'Shared target must remain identified by another valid project'
+    }
+    [IO.File]::WriteAllText("$sample/other-project/.cargo/config", '[build')
     Invoke-LeechTest '--time' "$ir/legacy.txt"
-    if ((Get-Content "$ir/legacy.txt" -Raw) -notmatch '(?m)^\s*86 B\t2\tApp caches\s*$') { throw 'Ambiguous or invalid declaration must keep both original categories' }
-    $null = New-Item -ItemType Directory -Path "$sample/AppData"
-    [IO.File]::Copy("$sample/other-cache/CACHEDIR.TAG", "$sample/AppData/CACHEDIR.TAG")
-    [IO.File]::WriteAllText("$sample/project/.cargo/config", 'build.target-dir = "../AppData"')
-    Invoke-LeechTest '--time' "$ir/protected-cargo.txt"
-    if ((Get-Content "$ir/protected-cargo.txt" -Raw) -notmatch '(?m)^\s*129 B\t3\tApp caches\s*$') { throw 'Protected cache reclassified as a Rust build' }
+    $legacy = Get-Content "$ir/legacy.txt" -Raw
+    if ($legacy -notmatch '(?m)^\s*1 B\t1\tRust builds\s*$' -or $legacy -notmatch '(?m)^\s*126 B\t2\tApp caches\s*$') {
+        throw 'Ambiguous or invalid declaration must keep both original categories'
+    }
+    foreach ($path in 'bad-dir/CACHEDIR.TAG','bad-empty','bad-sig','AppData') {
+        $null = New-Item -ItemType Directory -Force -Path "$sample/$path"
+    }
+    [IO.File]::WriteAllBytes("$sample/bad-dir/x", [byte[]]::new(10))
+    [IO.File]::WriteAllText("$sample/bad-empty/CACHEDIR.TAG", '')
+    [IO.File]::WriteAllBytes("$sample/bad-empty/x", [byte[]]::new(20))
+    [IO.File]::WriteAllText("$sample/bad-sig/CACHEDIR.TAG", 'Signature: 00000000000000000000000000000000')
+    [IO.File]::WriteAllText("$sample/AppData/CACHEDIR.TAG", $tag)
+    foreach ($target in 'bad-dir','bad-empty','bad-sig','AppData') {
+        [IO.File]::WriteAllText("$sample/project/.cargo/config", "build.target-dir = '../$target'")
+        Invoke-LeechTest '--time' "$ir/protected-cargo.txt"
+        $guarded = Get-Content "$ir/protected-cargo.txt" -Raw
+        if ($guarded -notmatch '(?m)^\s*1 B\t1\tRust builds\s*$' -or $guarded -notmatch '(?m)^\s*242 B\t6\tApp caches\s*$') {
+            throw "Invalid or protected cache $target reclassified as a Rust build"
+        }
+    }
 }
 
 # Use the software Direct3D adapter on runners without a physical GPU.

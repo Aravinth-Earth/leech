@@ -60,3 +60,28 @@ priv fn win_cargo_target(folder: str, legacy: bool, modern: bool) -> Option<str>
         declared_target(project, buf.view_range(0, n))
     } catch { std.os.Errno { .. } => .None }
 }
+
+/// Validate a Windows cache tag relative to a local handle for Cargo promotion only.
+priv fn win_cache_tag(folder: str) -> bool needs { std.os.Libc, Folder } {
+    if std.os.target_os() != 2 || folder.len() < 4 || folder.byte(1) != 58 || folder.byte(2) != 47 { return false }
+    let header = "Signature: 8a477f597d28d172789f06886806bc55"
+    try {
+        let dir = std.os.DirFd.open_dir_nofollow(folder[0..3].clone())?
+        defer std.os.DirFd.close_quiet(move dir)
+        for component in folder[3..folder.len()].clone().split("/") {
+            if !win_present(dir.borrow(), true) || component == "" || component == "." || component == ".." || component.contains(":") { return false }
+            let sub = dir.open_dir_at_nofollow(component)?
+            std.os.DirFd.close_quiet(move dir)
+            dir = move sub
+        }
+        if !win_present(dir.borrow(), true) { return false }
+        let file = dir.open_at_bytes("CACHEDIR.TAG", std.os.o_nofollow(), 0)?
+        defer std.os.close_quiet(move file)
+        if !win_present(file.borrow(), false) { return false }
+        let size = std.sys.stat_size(file.fstat()?)
+        if size < 43 { return false }
+        let bytes = std.bytes.Bytes.zeroed(header.len())
+        let n = { let buf: [u8] = bytes.slice_mut(0, header.len()); file.read(mut buf)? }
+        n == header.len() && same(bytes.view_of(), header)
+    } catch { std.os.Errno { .. } => false }
+}

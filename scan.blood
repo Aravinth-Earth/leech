@@ -123,6 +123,7 @@ priv struct Work { id: u32, path: std.bytes.Bytes, cargo_project: u32 = NONE, id
     protected: bool = false
     denied: bool = false
     skipped: bool = false
+    cache_tag: bool = false
 }
 
 /// A subfolder, or a file large enough for a node.
@@ -326,6 +327,7 @@ priv fn Scan.add_entry(s: Scan, job: Work, dir: std.os.DirFd, e: Entry, name: [u
     let mark = mark_of(name, e.regular)
     if mark != CACHE_TAG || (e.regular && (e.flags & DATALESS) == 0 && valid_cache_tag(dir, e.ino)) {
         me.marks = me.marks | mark
+        if mark == CACHE_TAG { me.cache_tag = true }
     }
     if mark == GIT && e.regular && (e.flags & DATALESS) == 0 && linked_tree(dir) { me.marks = me.marks | LINKED }
     if skip_entry(e) {
