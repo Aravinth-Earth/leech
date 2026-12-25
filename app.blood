@@ -112,6 +112,7 @@ fn App.lay_out(mut a: App, changed: bool) {
     for i in 0..a.cells.len() { if a.cells[i].node != REST { before.insert(a.cells[i].top, i.to_u32()) } }
     for i in 0..next.len() {
         let c = next[i]
+        if c.node != REST && !a.disk.is_dir(c.node) { c.tint = file_tint(a.disk.name(c.node)) }
         let around = frame(next, c.up, w, h, false)
         let ix = if c.node == REST { NONE.to_u64() } else { (before.get(c.top) ?? NONE).to_u64() }
         if ix < a.cells.len() {
@@ -124,6 +125,8 @@ fn App.lay_out(mut a: App, changed: bool) {
             c.push = old.push
             c.stir = old.stir
             c.contact = old.contact
+            c.contact_y = old.contact_y
+            c.light = old.light
         }
         c.at = part_in(c.now, around)
         next[i] = c
@@ -394,7 +397,14 @@ pub fn App.act(mut a: App, msg: Msg) {
                     let distance = std.f32.sqrt(dx * dx + dy * dy)
                     force = std.num.min(62.0, distance * 3.2)
                 }
-                if force > 0.0 { a.cells[i].splash(x - r.x, force) }
+                if force > 0.0 {
+                    if a.cells[i].level > 0.0 { a.cells[i].splash(x - r.x, force) }
+                    else if a.cells[i].node != REST && std.os.target_os() == 1 {
+                        a.cells[i].contact = (x - r.x) / r.w
+                        a.cells[i].contact_y = (y - r.y) / r.h
+                        a.cells[i].light = 1.0
+                    }
+                }
             }
             a.mouse = .Some((x, y))
             a.hover = if a.target(x, y) is .Some(i) { .Some(a.cells[i].top) } else { .None }
@@ -564,7 +574,7 @@ pub fn App.advance(mut a: App, dt: f32) -> bool {
         moving = true
     }
     if a.zoom < 1.0 {
-        a.zoom = std.num.min(1.0, a.zoom + dt / 0.55)
+        a.zoom = std.num.min(1.0, a.zoom + dt / 0.36)
         if a.zoom >= 1.0 { a.past.clear() }
         moving = true
     }

@@ -103,7 +103,7 @@ fn Scan.list_windows(s: Scan, job: Work, mut me: Listed, mut mine: Vec<Work>, mu
 /// Direct3D has no Metal material slots. Draw the same spring and wave state with ordinary quads.
 fn windows_cell(mut v: ui.View<Msg>, c: Cell, r: ui.Rect, alpha: f32, hot: bool) {
     let edge = if hot { 0xffc7ba } else if c.level > 0.0 { 0xb63b46 } else { 0x503b42 }
-    let _ = v.paint_rect(ui.PaintRect { at: r, radius: 4.0, fill: ink(if hot { 0x53303b } else { 0x281e24 }, alpha), border_w: 1.0, border_color: ink(edge, alpha) })
+    let _ = v.paint_rect(ui.PaintRect { at: r, radius: 4.0, fill: ink(if hot { 0x64414c } else if c.group || c.node == REST || c.level > 0.0 { 0x281e24 } else { c.tint }, alpha), border_w: 1.0, border_color: ink(edge, alpha) })
     if c.group || c.level <= 0.0 || r.w < 3.0 || r.h < 3.0 { return }
     let h = r.h - 2.0
     let amount = std.num.clamp(c.level * h - air(h), 1.0, h)

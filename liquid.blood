@@ -26,13 +26,18 @@ pub fn dress_flow(sh: ui.Window) -> bool needs { Skin } {
     Skin.register(sh.core.host_handle(), FLOW, FLOW_SHADER, "flow_fs") == FLOW
 }
 
-priv fn vessel_mark(c: Cell, r: ui.Rect, alpha: f32, hot: bool, picked: bool, time: f32) -> ui.PaintRect {
+priv fn vessel_mark(c: Cell, r: ui.Rect, opacity: f32, hot: bool, picked: bool, time: f32) -> ui.PaintRect {
     let t = time - std.f32.floor(time / 8.0) * 8.0
+    let alpha = c.seen * opacity
+    let arriving = c.seen < 1.0 && opacity == 1.0
+    // Dry glass reuses the liquid channels for RGB and pointer position.
+    // Negative stir identifies it even when the reflection has faded.
+    let dry = !c.group && c.node != REST && c.level <= 0.0 && c.goal <= 0.0
     let bits = (c.top % 32) + (if hot { 32 } else { 0 }) + (if picked { 64 } else { 0 }) + (if c.group { 128 } else { 0 }) + (if c.node == REST { 256 } else { 0 }) + (if c.depth == 0 { 512 } else { 0 })
     ui.PaintRect {
-        at: r, material: VESSEL, radius: c.contact, border_w: 1.0 + t
-        fill: ui.Color { r: std.num.clamp(c.level, 0.0, 1.0), g: c.wave[0], b: c.wave[1], a: alpha }
-        border_color: ui.Color { r: c.wave[2], g: c.stir, b: bits.to_f32(), a: 1.0 }
+        at: r, material: VESSEL, radius: c.contact, border_w: 1.0 + t + (if arriving { 10.0 } else { 0.0 })
+        fill: if dry { ink(c.tint, alpha) } else { ui.Color { r: std.num.clamp(c.level, 0.0, 1.0), g: c.wave[0], b: c.wave[1], a: alpha } }
+        border_color: ui.Color { r: if dry { c.contact_y } else { c.wave[2] }, g: if dry { -1.0 - c.light } else { c.stir }, b: bits.to_f32(), a: 1.0 }
     }
 }
 
@@ -104,12 +109,18 @@ fragment QuadFOut vessel_fs(
     float seed = float(bits & 31u);
     bool hot = (bits & 32u) != 0u, picked = (bits & 64u) != 0u, group = (bits & 128u) != 0u, rest = (bits & 256u) != 0u, outer = (bits & 512u) != 0u;
     float time = float(q.border.x) - 1.0f;
+    // A scan arrival has its own flag above the eight-second clock.
+    bool arriving = time >= 9.f;
+    if (arriving) time -= 10.f;
     float turn = time / 8.0f;
+    bool dry = stir < 0.f;
+    if (dry) level = 0.f;
 
     float2 size = q.rect.zw, half_size = size * 0.5f;
     float2 p = pt - q.rect.xy;
     float small = min(size.x, size.y);
     float radius = group ? min(outer ? 11.0f : 7.0f, small * 0.2f) : min(7.0f, small * 0.24f);
+    if (dry) radius = min(small * .20f, 14.f);
     float d = sdf_rrect(p - half_size, half_size, radius, true);
     float inside = clamp(0.5f - d / (2.0f * aa), 0.0f, 1.0f);
     cover *= inside * alpha;
@@ -123,6 +134,39 @@ fragment QuadFOut vessel_fs(
     if (group) {
         c = mix(float3(0.0072f, 0.0050f, 0.0055f), float3(0.0052f, 0.0036f, 0.0040f), down);
         if (hot) c *= 1.7f;
+    } else if (dry) {
+        float3 tint = float3(q.fill.xyz) / max(alpha, 1e-4f);
+        float3 ivory = float3(1.f,.72f,.55f);
+        float light = 0.f, ripple = 0.f;
+        float2 pos = p;
+        float touch = saturate(-stir-1.f);
+        if (touch > 0.f) {
+            float2 delta = p - float2(q.radii.x, wave.z) * size;
+            float dist = length(delta);
+            light = touch * exp(-dist*.016f);
+            ripple = touch * exp(-abs(dist-(1.f-touch)*92.f)*.095f);
+            pos += (5.f*light + 2.8f*ripple)*delta/max(dist,1.f);
+        }
+        float shade = mix(.84f,1.f,smoothstep(0.f,25.f,inset));
+        c = tint * (.9f-.52f*down) * shade;
+        // Branches fade under labels and disappear on small tiles.
+        float detail = smoothstep(25.f,120.f,small)*smoothstep(15.f,62.f,p.y);
+        if (detail > 0.f) {
+            float2 g = pos * min(.010f,3.2f/small) + seed;
+            float haze = noise2(g);
+            float mist = noise2(turned(g)*2.1f+.6f*haze);
+            float2 v = g + .74f*float2(haze,mist);
+            float trunk = abs(noise2(v*1.52f) + .13f*noise2(v*4.8f) - .56f);
+            float branch = abs(noise2(turned(v)*2.78f) - .46f);
+            float web = exp(-trunk*50.f) + .47f*exp(-branch*72.f)*saturate(1.f-3.8f*trunk);
+            c *= mix(1.f,.72f+mist*.6f,detail);
+            c += detail * (.018f*exp(-trunk*10.f)+.076f*web) * mix(ivory, normalize(tint), .45f);
+            c += detail * web * light * ivory * .65f;
+        }
+        float gleam = exp(-.014f*length(p-float2(size.x*.21f,0.f)));
+        c += ivory*(.012f*gleam+.026f*exp(-inset*.27f));
+        c *= .78f+.22f*smoothstep(13.f,52.f,p.y);
+        c += ivory*(.097f*light+.046f*ripple);
     } else {
         float tone = 0.80f + 0.40f * hash1(seed + 3.0f);
         c = mix(float3(0.0205f, 0.0150f, 0.0160f), float3(0.0085f, 0.0060f, 0.0066f), smoothstep(0.0f, 1.0f, down)) * tone;
@@ -234,6 +278,7 @@ fragment QuadFOut vessel_fs(
     float3 edge = mix(float3(0.056f, 0.040f, 0.042f), float3(0.022f, 0.015f, 0.016f), down);
     if (group && !outer) edge *= 0.62f;
     edge = mix(edge, mix(float3(1.0f, 0.13f, 0.11f), float3(0.30f, 0.006f, 0.016f), smoothstep(0.0f, 0.9f, down)), wet * 0.85f);
+    if (dry) edge = mix(edge, c*2.35f + float3(.070f,.045f,.04f),.70f);
     if (hot) edge = mix(edge, float3(0.62f, 0.50f, 0.47f), 0.62f);
     c = mix(c, edge, ring * (0.35f + 0.65f * smoothstep(4.0f, 14.0f, small)));
     if (picked) {
@@ -241,9 +286,9 @@ fragment QuadFOut vessel_fs(
         c = mix(c, float3(0.93f, 0.85f, 0.80f), clamp(inside - band, 0.0f, 1.0f));
     }
     // A single wave on newly merged cells. Never light settled tiles on a timer.
-    if (!group && !bar && alpha < 0.999f) {
+    if (arriving && !group && !rest && !bar) {
         float front = p.y - size.y * (1.0f - alpha);
-        c += float3(0.58f,0.048f,0.035f) * exp(-abs(front)*0.10f) * (1.0f-alpha);
+        c += (dry ? float3(.09f,.065f,.052f) : float3(.58f,.048f,.035f)) * exp(-abs(front)*0.10f) * (1.0f-alpha);
     }
     float4 o = float4(c * cover, cover);
     o.rgb = ign_dither_srgb(in.pos.xy, o);
