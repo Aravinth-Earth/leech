@@ -831,29 +831,29 @@ test "cleanup checks the scanned directory identity before moving a path" {
         single.act(.Drain)
         let job = single.jobs[0]
         let .Trash { path, identity, .. } = job else { assert false; return }
-        assert same_folder(path, identity)
-        assert !same_folder(path, FolderId {})
-        assert !same_folder(path, FolderId { device: identity.device + 1, ..identity })
-        assert !same_folder(path, FolderId { ino: identity.ino + 1, ..identity })
-        assert !same_folder(path, FolderId { nanos: identity.nanos + 1, ..identity })
+        assert same_entry(path, identity, false)
+        assert !same_entry(path, EntryId {}, false)
+        assert !same_entry(path, EntryId { device: identity.device + 1, ..identity }, false)
+        assert !same_entry(path, EntryId { ino: identity.ino + 1, ..identity }, false)
+        assert !same_entry(path, EntryId { nanos: identity.nanos + 1, ..identity }, false)
         let a = App { place: root.clone(), disk: move d }
         let node = a.disk.items[0].node
         a.act(.ToggleFolder(node))
         a.act(.ReviewBulk)
         a.act(.MoveBulk)
-        assert a.jobs[0] is .Trash { identity: bulk_id, .. } && same_folder(path, bulk_id)
+        assert a.jobs[0] is .Trash { identity: bulk_id, .. } && same_entry(path, bulk_id, false)
         put("$root/.next/new-file")?
-        assert !same_folder(path, identity)
+        assert !same_entry(path, identity, false)
         let fresh = read_disk(root)
         let identity = fresh.items[0].identity
-        assert same_folder(path, identity)
+        assert same_entry(path, identity, false)
         assert run_tool("mv", [path.clone(), "$root/previous"]) == ""
-        assert !same_folder(path, identity)
+        assert !same_entry(path, identity, false)
         assert run_tool("ln", ["-s", "$root/previous", path.clone()]) == ""
-        assert !same_folder(path, identity)
+        assert !same_entry(path, identity, false)
         assert run_tool("mv", [path.clone(), "$root/link"]) == ""
         put("$root/.next/new-data")?
-        assert !same_folder(path, identity)
+        assert !same_entry(path, identity, false)
     }
 }
 
@@ -870,4 +870,119 @@ test "folder shortcuts target the current map folder without an inspector" {
     assert a.copy_path == Option.Some("/x")
     scene.input_with(mut a, .Key { key: .Char { ch: 'o' }, mods: ui.Mods { cmd: true } }, draw, test_action)
     assert a.jobs.len() == 1 && a.jobs[0] is .OpenFolder { path: "/x" }
+}
+
+test "Mac file selection reviews individual files and only subtracts successful moves" {
+    if std.os.target_os() != 1 { return }
+    provide { std.sys.Host, std.os.Libc, Folder, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let dir = std.r#test.TempDir.with_prefix("leechfiles")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let home = dir.path()
+        let root = "$home/Downloads"
+        put("$root/movie.mov")?
+        put("$root/archive.zip")?
+        let a = App { place: "~/Downloads", home: home.clone(), disk: read_disk(root) }
+        a.resize(900.0, 640.0)
+        assert a.cells.len() == 2 && a.found() == 0 && a.disk.items.is_empty()
+        let first = a.cells[0].node
+        let second = a.cells[1].node
+        assert a.disk.file_ids.get_view(first).is_some()
+        assert a.can_select_file(first)
+        let before = a.disk.bytes(0)
+        let keep = a.disk.bytes(second)
+        a.act(.ToggleFile(first))
+        assert a.bulk.nodes.is_empty()
+        let scene = ui.Scene.open<Msg>(2048, a.w, a.h)
+        let sh = ui.Window.headless(.Dark)
+        for point in [(120.0f32, 180.0f32), (680.0, 592.0)] {
+            let _ = scene.step_with(a, mut sh, ui.OutlineText {}, draw)
+            scene.input_with(mut a, .Down { x: point.0, y: point.1 }, draw, test_action)
+            scene.input_with(mut a, .Up { x: point.0, y: point.1 }, draw, test_action)
+        }
+        assert a.selecting_files() && a.bulk.nodes.len() == 1 && a.bulk.nodes[0] == first
+        let r = a.cells[1].at
+        let pick = Msg.Press { x: r.x + 5.0, y: r.y + 5.0 }
+        a.act(pick)
+        assert a.bulk.nodes.len() == 2 && a.bulk_size() == before
+        a.act(.MoveBulk)
+        assert a.jobs.is_empty()
+        a.act(.ReviewBulk)
+        a.act(.Up)
+        a.act(pick)
+        a.act(.MoveBulk)
+        assert !a.bulk.review && a.bulk.nodes.len() == 1 && a.jobs.is_empty()
+        a.act(pick)
+        for point in [(620.0f32, 603.0f32), (780.0, 603.0)] {
+            assert a.jobs.is_empty()
+            scene.invalidate()
+            let _ = scene.step_with(a, mut sh, ui.OutlineText {}, draw)
+            scene.input_with(mut a, .Down { x: point.0, y: point.1 }, draw, test_action)
+            scene.input_with(mut a, .Up { x: point.0, y: point.1 }, draw, test_action)
+        }
+        assert a.bulk.pending == 2 && a.jobs.len() == 2
+        let .Trash { path, identity, file, .. } = a.jobs[0] else { assert false; return }
+        assert file && same_entry(path, identity, file)
+        assert !same_entry(path, identity, false)
+        assert !same_entry(path, EntryId { nanos: identity.nanos + 1, ..identity }, file)
+        assert personal_path(path, home)
+        assert !personal_path(path, "$home/other")
+        assert run_tool("ln", ["-s", root.clone(), "$home/alias"]) == ""
+        assert !personal_path("$home/alias/archive.zip", home)
+        put("$root/.git/config")?
+        assert !personal_path(path, home)
+        assert run_tool("mv", [path.clone(), "$root/old"]) == ""
+        assert run_tool("ln", ["-s", "$root/old", path.clone()]) == ""
+        assert !same_entry(path, identity, file)
+        a.take(.Trashed { node: first, problem: "" })
+        a.take(.Trashed { node: second, problem: "changed" })
+        assert !a.busy && a.note.contains("1 failed") && a.bulk.nodes.is_empty()
+        assert a.disk.files == 1 && a.disk.bytes(0) == keep && a.disk.bytes(first) == 0
+    }
+}
+
+test "file cleanup excludes protected paths and drops stale selections" {
+    if std.os.target_os() != 1 { return }
+    provide { std.sys.Host, std.os.Libc, Folder, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let dir = std.r#test.TempDir.with_prefix("leechfiles")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = dir.path()
+        for path in ["Downloads/file", "Library/file", ".Trash/file", "Tool.app/file", "repo/file", "linked", "package.json", "node_modules/file"] {
+            put("$root/$path")?
+        }
+        put("$root/repo/.git/config")?
+        assert run_tool("ln", ["$root/linked", "$root/other"]) == ""
+        let a = App { place: "~", home: root.clone(), disk: read_disk(root) }
+        let file = NONE
+        for i in 1..a.disk.nodes.len() {
+            let n = i.to_u32()
+            if a.disk.below(n) == "/Downloads/file" { file = n }
+            else if a.disk.below(n) != "/package.json" { assert !a.can_select_file(n) }
+        }
+        assert file != NONE
+        assert a.disk.file_ids.get_view(file).is_some()
+        assert a.can_select_file(file)
+        assert !a.disk.can_trash(file)
+        a.disk.root = "/System/Volumes/Data$root"
+        assert a.can_select_file(file)
+        a.home = "$root/another"
+        assert !a.can_select_file(file)
+        a.home = root.clone()
+        a.disk.root = root.clone()
+        a.filters.trees = true
+        assert !a.can_select_file(file)
+        a.filters.trees = false
+        a.picked = .Some(file)
+        a.act(.ToggleFile(file))
+        a.act(.ReviewBulk)
+        a.act(.Search("other"))
+        a.act(.MoveBulk)
+        assert a.bulk.nodes.is_empty() && a.jobs.is_empty()
+        a.act(.ResetFilters)
+        a.picked = .Some(file)
+        a.act(.ToggleFile(file))
+        a.act(.ReviewBulk)
+        a.disk.remove(file)
+        a.act(.MoveBulk)
+        assert a.bulk.nodes.is_empty() && a.jobs.is_empty()
+    }
 }

@@ -18,7 +18,7 @@ pub fn main() -> u8 {
         } else if !root.starts_with("/") { root = std.path.normalize(std.path.join(std.sys.Env.var("PWD") ?? "/", root)) }
         if !(std.sys.Fs.exists(root) ?? false) { std.sys.Stdio.eprintln("leech: $root does not exist"); return 1 }
         let now = seconds_now()
-        let app = App { place: short_place(root, home), whole: root == "/" || win && root.len() == 3 && root.ends_with(":/"), disk: Disk.new(real_root(root), now), space: space_of(root) }
+        let app = App { place: short_place(root, home), home: home.clone(), whole: root == "/" || win && root.len() == 3 && root.ends_with(":/"), disk: Disk.new(real_root(root), now), space: space_of(root) }
         if args.len() > 1 && args[1] == "--render" { return leech.shots.run(move app, args.view_of()[2..args.len()]) }
         if args.len() > 1 && args[1] == "--time" { return time_scan(app.disk.root, now) }
         let jobs: std.sync.Channel<Job> = std.sync.Channel.unbounded()
@@ -27,7 +27,7 @@ pub fn main() -> u8 {
         defer (move results).release()
         let code: u8 = 0
         scope {
-            let worker = fork { work_off(jobs, results) }
+            let worker = fork { work_off(jobs, results, home) }
             code = window(move app, jobs, results)
             jobs.close()
             worker.join_ok()
@@ -89,17 +89,35 @@ fn space_of(root: str) -> Space needs { Volume } {
 
 /// Compare the final path without following a replacement symlink. A pathname
 /// can still change between this check and the external Trash command.
-fn same_folder(path: str, identity: FolderId) -> bool needs { std.os.Libc } {
+fn same_entry(path: str, identity: EntryId, file: bool) -> bool needs { std.os.Libc } {
     if identity.device == 0 || identity.ino == 0 { return false }
     let st = std.sys.zero_stat()
-    if std.os.lstat_code(path, mut st) != 0 || (std.sys.stat_mode(st) & 0xF000) != 0x4000 { return false }
+    if std.os.lstat_code(path, mut st) != 0 { return false }
+    let kind = std.sys.stat_mode(st) & 0xF000
+    if file {
+        if std.os.target_os() != 1 || kind != 0x8000 || std.sys.stat_nlink(st) != 1 || (std.sys.stat_flags(st) & DATALESS) != 0 { return false }
+    } else if kind != 0x4000 { return false }
     let modified = std.sys.stat_mtime(st)
     std.sys.stat_dev(st) == identity.device && std.sys.stat_ino(st) == identity.ino &&
         modified.sec == identity.seconds.to_i64() && modified.nsec == identity.nanos.to_i64()
 }
 
+/// A scan can start inside a checkout or through a symlink. Check the parents
+/// outside the scan too, before acting on a user-selected file.
+fn personal_path(path: str, home: str) -> bool needs { std.os.Libc } {
+    if home == "/" || !home.starts_with("/") || !path.starts_with("$home/") { return false }
+    let st = std.sys.zero_stat()
+    let dir = std.path.parent(path) ?? ""
+    while dir.starts_with("$home/") {
+        if std.os.lstat_code(dir, mut st) != 0 || (std.sys.stat_mode(st) & 0xF000) != 0x4000 { return false }
+        if std.os.lstat_code("$dir/.git", mut st) != std.os.ENOENT { return false }
+        dir = std.path.parent(dir) ?? ""
+    }
+    dir == home
+}
+
 /// Runs the slow desktop tools away from the window's thread.
-fn work_off(jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) needs { std.sys.Process, std.sys.Fs, std.os.Libc } {
+fn work_off(jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>, home: str) needs { std.sys.Process, std.sys.Fs, std.os.Libc } {
     loop {
         let job = try { jobs.recv()? } catch { std.sync.ChannelClosed {} => return }
         match move job {
@@ -108,11 +126,11 @@ fn work_off(jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) needs 
                 let review = review_tree(usual_path(path), online)
                 let _ = results.try_send(.Checked { node, review })
             }
-            .Trash { node, path, identity } => {
+            .Trash { node, path, identity, file } => {
                 let target = usual_path(path)
                 let problem = if std.os.target_os() == 2 { "Use File Explorer to review this folder." }
-                    else if same_folder(target, identity) { trash_path(target) }
-                    else { "Folder changed or inaccessible. Rescan before cleanup." }
+                    else if (!file || personal_path(target, home)) && same_entry(target, identity, file) { trash_path(target) }
+                    else { "Item changed or inaccessible. Rescan before cleanup." }
                 let _ = results.try_send(.Trashed { node, problem })
             }
             .Reveal { path } => {

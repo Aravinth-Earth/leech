@@ -1,7 +1,7 @@
 /// The tree of a disk with its bloat marked, complete or still growing.
 namespace leech
 
-@derive(Copy) pub struct FolderId { device: u64 = 0, ino: u64 = 0, seconds: u32 = 0, nanos: u32 = 0 }
+@derive(Copy) pub struct EntryId { device: u64 = 0, ino: u64 = 0, seconds: u32 = 0, nanos: u32 = 0 }
 
 @derive(Copy) pub struct Node {
     /// Bytes in and below the node.
@@ -29,7 +29,7 @@ priv const INSIDE: u8 = 4
 
 /// One folder that can go.
 @derive(Copy) pub struct Item {
-    identity: FolderId = FolderId {}
+    identity: EntryId = EntryId {}
     node: u32
     kind: Kind
     /// Unix seconds of the last change to the project around it, or to the folder itself if that is later.
@@ -53,6 +53,8 @@ pub struct Disk {
     owner: std.Map<u32, u32> = std.Map.new()
     /// Folders that arrived before their parent.
     late: Vec<Batch> = []
+    /// Only individual Mac files need this. Do not enlarge every directory node.
+    file_ids: std.Map<u32, EntryId> = std.Map.new()
     counted: std.Set<u64> = std.Set.new()
     sums: [Sum; 15] = [Sum {}; 15]
     files: u64 = 0
@@ -70,6 +72,7 @@ pub fn Disk.new(root: str, now: u32) -> Disk {
 
 /// Adds one batch to the tree and to every total above it.
 pub fn Disk.merge(mut d: Disk, move b: Batch) {
+    for (node, identity) in b.file_ids { d.file_ids.insert(node, identity) }
     d.late.push(move b)
     // A folder can arrive before its parent. It then waits for a later batch.
     let left = d.late.len()
@@ -135,7 +138,7 @@ priv fn Disk.add_folder(mut d: Disk, b: Batch, l: Listed) -> bool {
 }
 
 /// Decides what a folder is, now that the names in it are known.
-priv fn Disk.judge(mut d: Disk, node: u32, identity: FolderId) {
+priv fn Disk.judge(mut d: Disk, node: u32, identity: EntryId) {
     let i = node.to_u64()
     if d.nodes[i].role == INSIDE { return }
     // Git metadata is never a project directory to clean inside.
@@ -300,9 +303,10 @@ fn Disk.covered(d: Disk, node: u32) -> bool {
     false
 }
 
-/// Takes a folder that went to the Trash out of every total.
+/// Takes an item that went to the Trash out of every total.
 pub fn Disk.remove(mut d: Disk, node: u32) {
     let bytes = d.bytes(node)
+    if !d.is_dir(node) && bytes > 0 { d.files = d.files.saturating_sub(1) }
     let i = node.to_u64()
     loop {
         d.nodes[i].bytes = d.nodes[i].bytes.saturating_sub(bytes)
