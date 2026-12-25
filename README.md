@@ -6,24 +6,27 @@ A native disk explorer written with [Blood](https://github.com/anomalyco/blood).
 
 ## Install with Homebrew
 
-On an Intel or Apple silicon Mac with macOS 15 or later, install the app for Finder and Spotlight.
+On macOS 15 or later, the [formula](https://github.com/cyriltovena/homebrew-tap) provides the app and the terminal command for Intel and Apple silicon. Quit Leech and its menu bar helper before you switch. If you installed the cask, run `brew uninstall --cask cyriltovena/tap/cyriltovena-leech` first. Move any manual copy out of Applications.
 
 ```sh
-brew install --cask cyriltovena/tap/cyriltovena-leech
+brew install cyriltovena/tap/leech && leech --link-app
 ```
 
-The cask installs `Leech.app` in Applications. Quit any previous copy first. Check for an existing app before installation. The app has an ad hoc signature and no Apple notarization. macOS can block the first launch.
+Open Leech from your Applications folder, Raycast or Spotlight. The link in `~/Applications` follows upgrades and never replaces an existing app. If you already use the formula, upgrade it and run `leech --link-app` once.
 
-For the terminal command, install the formula separately.
+Run `leech "$HOME"` to scan your home folder or `leech /` for **This Mac**. macOS can restrict access to some folders. Leech reports skipped folders. Press **⌘R** to rescan.
 
-```sh
-brew install cyriltovena/tap/leech
-leech "$HOME"
-```
+The Mac app has an ad hoc signature and no Apple notarization. macOS can block the first launch.
 
-Pass a folder to limit the scan. Use `leech /` for **This Mac**. macOS can restrict access to some folders. Leech reports skipped folders. Press **⌘R** to rescan.
+- **Upgrade** — Quit Leech and its menu bar helper. Run `brew update`, then `brew upgrade cyriltovena/tap/leech`.
+- **Uninstall** — Turn off **Start at login** and quit both processes. Run `leech --unlink-app && brew uninstall cyriltovena/tap/leech`.
 
-The [Homebrew formula](https://github.com/cyriltovena/homebrew-tap) installs a prebuilt command with an ad hoc signature. The binary has no Apple notarization.
+<details>
+<summary><strong>Alternative: install the app only</strong></summary>
+
+Use `brew install --cask cyriltovena/tap/cyriltovena-leech` for a copy in `/Applications` without the terminal command. Choose just one method. Use `brew upgrade --cask cyriltovena/tap/cyriltovena-leech` to update or `brew uninstall --cask cyriltovena/tap/cyriltovena-leech` to remove it.
+
+</details>
 
 ## Mac updates
 
@@ -173,6 +176,6 @@ Run `./leech "$HOME" --time` to print scan statistics without opening a window. 
 
 ## Homebrew release
 
-Set `VERSION` in `updates.blood` for both the standalone binary and the app bundle. Run `./scripts/release-macos.sh` on Apple silicon with the pinned Blood toolchain. Set `BLOOD_ROOT` to its install directory if needed. Attach both universal archives (the CLI and the separate `-app.tar.gz` bundle) and both checksums from `dist/` to the matching stable GitHub release. The tap checks for updates twice an hour.
+Set `VERSION` in `updates.blood` for both the standalone binary and the app bundle. Run `./scripts/release-macos.sh` on Apple silicon with the pinned Blood toolchain. Set `BLOOD_ROOT` to its install directory if needed. Attach both universal archives (the CLI and the separate `-app.tar.gz` bundle) and both checksums from `dist/` to the matching stable GitHub release. The formula and cask both use the app archive. The CLI archive is available for standalone use. The tap checks for updates twice an hour.
 
 Keep both Homebrew archives free of Sparkle and the Transfusion plug-in. For a direct distribution, use [Transfusion’s separate staging and signing steps](https://github.com/cyriltovena/transfusion/tree/v0.1.0-alpha.9#release-automation-for-direct-apps) on a copy of `dist/Leech.app` with repository `cyriltovena/leech`. Keep the direct ZIP and signed feed separate from the tap archives.

@@ -41,12 +41,15 @@ em { color: var(--red) }
 p { color: var(--muted) }
 .lead { font-size: clamp(18px,1.42vw,21px); max-width: 22em; line-height: 1.5; text-wrap: pretty }
 .install { position: relative; margin: 35px 0 13px; width: fit-content; max-width: 100% }
-#brew { gap: 22px; background: #211a1b; border: 1px solid #ffffff33; padding: 5px 5px 5px 17px; border-radius: 13px }
+#brew { max-width: 100%; gap: 16px; background: #211a1b; border: 1px solid #ffffff33; padding: 5px 5px 5px 17px; border-radius: 13px }
 #brew:hover { border-color: var(--red) }
 code { font: clamp(12px,1.04vw,15px) var(--mono); color: #fff6f0; user-select: text }
-#brew span { border-radius: 8px; background: #dc2037; width: 42px; height: 42px; display: grid; place-items: center; color: white }
+#command { text-wrap: balance; text-align: left; line-height: 1.55; overflow-wrap: anywhere }
+#command span { display: block; color: #ffabb7 }
+#brew > span { flex: none; border-radius: 8px; background: #dc2037; width: 42px; height: 42px; display: grid; place-items: center; color: white }
 #feedback:not(:empty) { position: absolute; right: 0; bottom: calc(100% + 6px); background: var(--paper); color: var(--ink); padding: 4px 10px; font-size: 13px; border-radius: 6px }
 .requirements { font-size: 13px; color: #b6aaa8 }
+.requirements code { font-size: 0.95em }
 .requirements a { text-decoration: underline; text-underline-offset: 3px }
 #demo {
   border-radius: 20px;
@@ -161,7 +164,7 @@ footer a:last-child { margin-left: auto }
   h1 { font-size: 14vw }
   .lead,#mac p:not(.eyebrow) { font-size: 16px }
   #brew { padding-left: 10px; gap: 10px }
-  code { font-size: min(3.35vw,14px) }
+  #command { font-size: min(3.16vw,14px) }
   .requirements { font-size: 12px }
   #demo { padding: 0 6px; border-radius: 14px }
   .titlebar { margin: 0 -6px; height: 38px }

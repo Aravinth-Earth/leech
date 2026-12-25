@@ -1,5 +1,5 @@
 #!/bin/sh
-# Package the same executable as the app for the Homebrew formula.
+# Package the Homebrew app and the standalone command from the same executable.
 set -eu
 cd "$(dirname "$0")/.."
 export COPYFILE_DISABLE=1
