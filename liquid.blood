@@ -549,14 +549,20 @@ fn vessel_fs(in: QuadVOut) -> @location(0) vec4<f32> {
     let group = (bits & 128u) != 0u;
     let rest = (bits & 256u) != 0u;
     let outer = (bits & 512u) != 0u;
-    let time = brd.x - 1.0;
+    // Match the Metal decoder for the scan-arrival and dry-glass channels.
+    var time = brd.x - 1.0;
+    let arriving = time >= 9.0;
+    if (arriving) { time -= 10.0; }
     let turn = time / 8.0;
+    let dry = stir < 0.0;
+    if (dry) { level = 0.0; }
 
     let size = q.rect.zw;
     let half_size = size * 0.5;
     let p = pt - q.rect.xy;
     let small = min(size.x, size.y);
-    let radius = select(min(7.0, small * 0.24), min(select(7.0, 11.0, outer), small * 0.2), group);
+    let glass_radius = select(min(7.0, small * 0.24), min(select(7.0, 11.0, outer), small * 0.2), group);
+    let radius = select(glass_radius, min(small * 0.20, 14.0), dry);
     let d = sdf_rrect(p - half_size, half_size, radius, true);
     let inside = clamp(0.5 - d / (2.0 * aa), 0.0, 1.0);
     cover *= inside * alpha;
@@ -570,6 +576,40 @@ fn vessel_fs(in: QuadVOut) -> @location(0) vec4<f32> {
     if (group) {
         c = mix(vec3<f32>(0.0072, 0.0050, 0.0055), vec3<f32>(0.0052, 0.0036, 0.0040), down);
         if (hot) { c *= 1.7; }
+    } else if (dry) {
+        let tint = fill.xyz / max(alpha, 1e-4);
+        let ivory = vec3<f32>(1.0, 0.72, 0.55);
+        var light = 0.0;
+        var ripple = 0.0;
+        var pos = p;
+        let touch = lx_sat(-stir - 1.0);
+        if (touch > 0.0) {
+            let delta = p - vec2<f32>(rad4.x, wave.z) * size;
+            let dist = length(delta);
+            light = touch * exp(-dist * 0.016);
+            ripple = touch * exp(-abs(dist - (1.0 - touch) * 92.0) * 0.095);
+            pos += (5.0 * light + 2.8 * ripple) * delta / max(dist, 1.0);
+        }
+        let shade = mix(0.84, 1.0, smoothstep(0.0, 25.0, inset));
+        c = tint * (0.9 - 0.52 * down) * shade;
+        // Branches fade under labels and disappear on small tiles.
+        let detail = smoothstep(25.0, 120.0, small) * smoothstep(15.0, 62.0, p.y);
+        if (detail > 0.0) {
+            let g = pos * min(0.010, 3.2 / small) + vec2<f32>(seed);
+            let haze = lx_noise2(g);
+            let mist = lx_noise2(lx_turned(g) * 2.1 + vec2<f32>(0.6 * haze));
+            let v = g + 0.74 * vec2<f32>(haze, mist);
+            let trunk = abs(lx_noise2(v * 1.52) + 0.13 * lx_noise2(v * 4.8) - 0.56);
+            let branch = abs(lx_noise2(lx_turned(v) * 2.78) - 0.46);
+            let web = exp(-trunk * 50.0) + 0.47 * exp(-branch * 72.0) * lx_sat(1.0 - 3.8 * trunk);
+            c *= mix(1.0, 0.72 + mist * 0.6, detail);
+            c += detail * (0.018 * exp(-trunk * 10.0) + 0.076 * web) * mix(ivory, normalize(tint), 0.45);
+            c += detail * web * light * ivory * 0.65;
+        }
+        let gleam = exp(-0.014 * length(p - vec2<f32>(size.x * 0.21, 0.0)));
+        c += ivory * (0.012 * gleam + 0.026 * exp(-inset * 0.27));
+        c *= 0.78 + 0.22 * smoothstep(13.0, 52.0, p.y);
+        c += ivory * (0.097 * light + 0.046 * ripple);
     } else {
         let tone = 0.80 + 0.40 * lx_hash1(seed + 3.0);
         c = mix(vec3<f32>(0.0205, 0.0150, 0.0160), vec3<f32>(0.0085, 0.0060, 0.0066), smoothstep(0.0, 1.0, down)) * tone;
@@ -687,6 +727,7 @@ fn vessel_fs(in: QuadVOut) -> @location(0) vec4<f32> {
     var edge = mix(vec3<f32>(0.056, 0.040, 0.042), vec3<f32>(0.022, 0.015, 0.016), down);
     if (group && !outer) { edge *= 0.62; }
     edge = mix(edge, mix(vec3<f32>(1.0, 0.13, 0.11), vec3<f32>(0.30, 0.006, 0.016), smoothstep(0.0, 0.9, down)), wet * 0.85);
+    if (dry) { edge = mix(edge, c * 2.35 + vec3<f32>(0.070, 0.045, 0.04), 0.70); }
     if (hot) { edge = mix(edge, vec3<f32>(0.62, 0.50, 0.47), 0.62); }
     c = mix(c, edge, ring * (0.35 + 0.65 * smoothstep(4.0, 14.0, small)));
     if (picked) {
@@ -694,9 +735,10 @@ fn vessel_fs(in: QuadVOut) -> @location(0) vec4<f32> {
         c = mix(c, vec3<f32>(0.93, 0.85, 0.80), clamp(inside - band, 0.0, 1.0));
     }
     // A single wave on newly merged cells. Never light settled tiles on a timer.
-    if (!group && !bar && alpha < 0.999) {
+    if (arriving && !group && !rest && !bar) {
         let front = p.y - size.y * (1.0 - alpha);
-        c += vec3<f32>(0.58, 0.048, 0.035) * exp(-abs(front) * 0.10) * (1.0 - alpha);
+        let pulse = select(vec3<f32>(0.58, 0.048, 0.035), vec3<f32>(0.09, 0.065, 0.052), dry);
+        c += pulse * exp(-abs(front) * 0.10) * (1.0 - alpha);
     }
     let o = vec4<f32>(c * cover, cover);
     let rgb = ign_dither_srgb(in.pos.xy, o);
