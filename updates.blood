@@ -1,7 +1,7 @@
 namespace leech
 
 /// Also read by scripts/package-macos.sh. The Homebrew binary has no Info.plist.
-priv const VERSION: str = "0.1.5"
+priv const VERSION: str = "0.1.6"
 priv const REPO: str = "cyriltovena/leech"
 priv const FORMULA: str = "cyriltovena/tap/leech"
 
