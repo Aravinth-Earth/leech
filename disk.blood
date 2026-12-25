@@ -34,6 +34,7 @@ priv const INSIDE: u8 = 4
     identity: EntryId = EntryId {}
     node: u32
     kind: Kind
+    configured: bool = false
     /// Unix seconds of the last change to the project around it, or to the folder itself if that is later.
     touched: u32 = 0
     gone: bool = false
@@ -58,6 +59,8 @@ pub struct Disk {
     /// Keep identities outside the compact node array.
     folder_ids: std.Map<u32, EntryId> = std.Map.new()
     file_ids: std.Map<u32, EntryId> = std.Map.new()
+    cargo_targets: Vec<(u32,str)> = []
+    cache_tags: std.Set<u32> = std.Set.new()
     counted: std.Set<u64> = std.Set.new()
     sums: [Sum; 15] = [Sum {}; 15]
     files: u64 = 0
@@ -76,6 +79,7 @@ pub fn Disk.new(root: str, now: u32) -> Disk {
 /// Adds one batch to the tree and to every total above it.
 pub fn Disk.merge(mut d: Disk, move b: Batch) {
     for (node, identity) in b.file_ids { d.file_ids.insert(node, identity) }
+    for (project, path) in b.cargo_targets { d.cargo_targets.push((project, path.clone())) }
     d.late.push(move b)
     // A folder can arrive before its parent. It then waits for a later batch.
     let left = d.late.len()
@@ -117,6 +121,7 @@ priv fn Disk.add_folder(mut d: Disk, b: Batch, l: Listed) -> bool {
     }
     if i != 0 { d.judge(l.id, l.identity) }
     let role = d.nodes[i].role
+    if l.cache_tag && role == BLOAT && d.items[d.items.len() - 1].kind == .Caches { let _ = d.cache_tags.insert(l.id) }
     d.nodes[i].files = l.files
     d.nodes[i].protected = d.nodes[i].protected || l.protected || role != PROJECT || (d.nodes[i].marks & GIT) != 0
     if std.os.target_os() == 1 && i != 0 && !d.nodes[i].protected && l.identity.ino != 0 {
@@ -225,6 +230,26 @@ pub fn Disk.finish(mut d: Disk) {
             if !item.kind.drains() || !d.nodes[item.node.to_u64()].incomplete { d.items.push(item) }
         }
     }
+    // A config may arrive after its target or come from a different project. Only
+    // rename cache items that survived the complete scan; never look up a configured path.
+    if !d.cargo_targets.is_empty() {
+        let targets: std.Set<str> = std.Set.new()
+        for (project, path) in move std.mem.replace(mut d.cargo_targets, []) {
+            if project.to_u64() >= d.nodes.len() { continue }
+            let origin = d.nodes[project.to_u64()]
+            if origin.dir && (origin.marks & CARGO) != 0 && (origin.marks & BARE) != BARE && origin.role == PROJECT && !origin.incomplete {
+                let _ = targets.insert(move path)
+            }
+        }
+        for ix in 0..d.items.len() {
+            let it = d.items[ix]
+            if it.kind == .Caches && (d.nodes[it.node.to_u64()].marks & CACHE_TAG) != 0 && d.cache_tags.contains(it.node) && targets.contains(d.path(it.node)) {
+                d.items[ix].kind = .Rust
+                d.items[ix].configured = true
+            }
+        }
+    }
+    d.cache_tags = std.Set.new()
     d.sort()
     // The scan also marked descendants inside a cache. Only its root
     // and ancestors participate in subsequent filter updates.

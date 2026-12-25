@@ -105,6 +105,76 @@ test "only a regular cache tag with the specified header identifies a cache" {
     }
 }
 
+test "Cargo target paths stay within the supported project and sibling layouts" {
+    let project = "G:/work/demo"
+    assert declared_target(project, std.bytes.of_str("build.target-dir = 'build out'").view_of()) == Option.Some("G:/work/demo/build out")
+    assert declared_target(project, std.bytes.of_str("[build]\ntarget-dir = '..\\shared'").view_of()) == Option.Some("G:/work/shared")
+    for path in ["../../escape", "D:/external", "sub/cache", "../AppData"] {
+        assert declared_target(project, std.bytes.of_str("build.target-dir = '$path'").view_of()) is .None
+    }
+}
+
+test "Cargo promotion requires a listed Cargo project and ignores missing batches" {
+    let empty = Disk.new("G:/fixture", 0)
+    let orphan = one(99, NONE, 0)
+    orphan.listed[0].marks = CARGO
+    orphan.cargo_targets.push((99, "G:/fixture/cache"))
+    empty.merge(move orphan)
+    empty.finish()
+    assert empty.items.is_empty()
+
+    let d = Disk.new("G:/fixture", 0)
+    let root = one(0, NONE, 0)
+    let dirs = ["cache", "unlisted", "plain", "bare"]
+    for i in 0..dirs.len { root.add_kid((i + 1).to_u32(), std.bytes.of_str(dirs[i]).view_of(), true, 0, 0) }
+    root.add_kid(5, std.bytes.of_str("big.bin").view_of(), false, BIG_FILE, 0)
+    root.listed[0].kids_end = 5
+    for src in [99u32, 2u32, 3u32, 4u32, 5u32] { root.cargo_targets.push((src, "G:/fixture/cache")) }
+    d.merge(move root)
+    for p in [(99u32, CARGO), (3u32, 0u16), (4u32, CARGO | BARE)] {
+        let b = one(p.0, NONE, 0)
+        b.listed[0].marks = p.1
+        d.merge(move b)
+    }
+    let cache = one(1, NONE, 53)
+    cache.listed[0].marks = CACHE_TAG
+    cache.listed[0].cache_tag = true
+    d.merge(move cache)
+    d.finish()
+    assert d.items.len() == 1 && d.items[0].node == 1 && d.items[0].kind == .Caches && !d.items[0].configured
+}
+
+test "omitted Windows volume folders mark enclosing caches incomplete without hiding healthy siblings" {
+    for name in ["$$Recycle.Bin", "$$RECYCLE.BIN", "System Volume Information", "SYSTEM VOLUME INFORMATION"] { assert win_skip_name(name) }
+    for name in [".", "..", "target"] { assert !win_skip_name(name) }
+    for omitted in ["$$Recycle.Bin", "System Volume Information"] {
+        let d = Disk.new("G:/", 0)
+        let root = one(0, NONE, 0)
+        let kids = ["project", "bad-cache", "healthy-cache"]
+        for i in 0..kids.len { root.add_kid((i + 1).to_u32(), std.bytes.of_str(kids[i]).view_of(), true, 0, 0) }
+        root.listed[0].kids_end = 3
+        root.listed[0].skipped = win_skip_name(omitted)
+        d.merge(move root)
+        let project = one(1, NONE, 0)
+        project.listed[0].marks = CARGO
+        for target in ["G:/bad-cache", "G:/healthy-cache"] { project.cargo_targets.push((1, target.clone())) }
+        d.merge(move project)
+        for p in [(2u32, 4u32), (3u32, NONE)] {
+            let c = one(p.0, p.1, if p.0 == 2 { 53 } else { 73 })
+            c.listed[0].marks = CACHE_TAG
+            c.listed[0].cache_tag = true
+            d.merge(move c)
+        }
+        let sub = one(4, NONE, 10)
+        sub.listed[0].skipped = win_skip_name(omitted)
+        d.merge(move sub)
+        d.finish()
+        assert d.denied == 0 && d.nodes[0].role == PROJECT && d.nodes[2].incomplete && !d.nodes[3].incomplete
+        assert d.items.len() == 1 && d.items[0].node == 3 && d.items[0].kind == .Rust && d.items[0].configured
+        assert d.bytes(3) == 73 && d.bloat(0) == 73
+    }
+}
+
 test "a cache is called after the app that owns it" {
     let d = Disk.new("/x", 0)
     for i in 0..3u32 {
@@ -144,6 +214,31 @@ priv fn one(id: u32, kid: u32, loose: u64) -> Batch {
     if kid != NONE { b.add_kid(kid, std.bytes.of_str("f$kid").view_of(), true, 0, 0) }
     b.listed.push(Listed { id, loose, files: 1, newest: 0, marks: 0, kids_at: 0, kids_end: b.kids.len().to_u32(), links_at: 0 })
     b
+}
+
+test "a late batch keeps file identities independent of Cargo hints" {
+    for p in [(false, true), (true, true), (false, false)] {
+        let d = Disk.new("G:/work", 0)
+        let project = one(1, 2, 0)
+        project.listed[0].marks = CARGO
+        project.listed[0].skipped = p.0
+        project.add_kid(3, std.bytes.of_str("log.bin").view_of(), false, BIG_FILE, 0)
+        project.listed[0].kids_end = 2
+        project.file_ids.push((3, EntryId { device: 7, ino: 9, seconds: 11, nanos: 13 }))
+        project.cargo_targets.push((1, "G:/work/f1/f2"))
+        d.merge(move project)
+        d.merge(one(0, 1, 0))
+        let cache = one(2, NONE, 43)
+        cache.listed[0].marks = CACHE_TAG
+        cache.listed[0].cache_tag = p.1
+        d.merge(move cache)
+        d.finish()
+        let id = d.file_ids.get(3) ?? EntryId {}
+        assert id.device == 7 && id.ino == 9 && id.seconds == 11 && id.nanos == 13
+        assert d.denied == 0 && d.items.len() == 1 && d.items[0].node == 2
+        if !p.0 && p.1 { assert d.items[0].kind == .Rust && d.items[0].configured }
+        else { assert d.items[0].kind == .Caches && !d.items[0].configured }
+    }
 }
 
 test "folders that arrive before their parent wait for it" {

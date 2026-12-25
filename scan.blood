@@ -104,7 +104,7 @@ priv fn entry_at(raw: [u8], at: u64) -> Entry {
 pub const NONE: u32 = 0xFFFF_FFFF
 
 /// A folder to list.
-priv struct Work { id: u32, path: std.bytes.Bytes, identity: EntryId = EntryId {} }
+priv struct Work { id: u32, path: std.bytes.Bytes, cargo_project: u32 = NONE, identity: EntryId = EntryId {} }
 
 /// One listed folder. Its own entries are `kids[kids_at..kids_end]` and `links[links_at..links_end]`.
 @derive(Copy) priv struct Listed {
@@ -123,6 +123,7 @@ priv struct Work { id: u32, path: std.bytes.Bytes, identity: EntryId = EntryId {
     protected: bool = false
     denied: bool = false
     skipped: bool = false
+    cache_tag: bool = false
 }
 
 /// A subfolder, or a file large enough for a node.
@@ -132,7 +133,7 @@ priv struct Work { id: u32, path: std.bytes.Bytes, identity: EntryId = EntryId {
 /// once, so only the first one found counts.
 @derive(Copy) priv struct Link { shared: u64, id: u32, bytes: u64 }
 
-pub struct Batch { listed: Vec<Listed>, kids: Vec<Kid>, links: Vec<Link>, names: std.bytes.Bytes, file_ids: Vec<(u32, EntryId)> = [] }
+pub struct Batch { cargo_targets: Vec<(u32,str)> = [], listed: Vec<Listed>, kids: Vec<Kid>, links: Vec<Link>, names: std.bytes.Bytes, file_ids: Vec<(u32, EntryId)> = [] }
 
 fn Batch.new() -> Batch { Batch { listed: [], kids: [], links: [], names: std.bytes.Bytes.new() } }
 
@@ -190,7 +191,7 @@ pub fn Scan.merge_into(s: Scan, mut d: Disk, budget_ns: u64) -> bool {
 
 priv fn list_all(s: Scan) needs { std.os.Libc, Folder } {
     let mine: Vec<Work> = []
-    let buf = std.bytes.Bytes.zeroed(CHUNK)
+    let buf = std.bytes.Bytes.zeroed(if std.os.target_os() == 2 { 16385 } else { CHUNK })
     let out = Batch.new()
     let sent = std.perf.now_ns()
     loop {
@@ -233,7 +234,7 @@ priv fn Scan.send(s: Scan, mut out: Batch) {
 priv fn Scan.list(s: Scan, job: Work, mut buf: std.bytes.Bytes, mut mine: Vec<Work>, mut out: Batch) needs { std.os.Libc, Folder } {
     let me = Listed { id: job.id, identity: job.identity, loose: 0, files: 0, newest: 0, marks: 0, kids_at: out.kids.len().to_u32(), links_at: out.links.len().to_u32() }
     if std.os.target_os() == 2 {
-        s.list_windows(job, mut me, mut mine, mut out)
+        s.list_windows(job, mut buf, mut me, mut mine, mut out)
     } else {
         s.list_unix(job, mut buf, mut me, mut mine, mut out)
     }
@@ -326,6 +327,7 @@ priv fn Scan.add_entry(s: Scan, job: Work, dir: std.os.DirFd, e: Entry, name: [u
     let mark = mark_of(name, e.regular)
     if mark != CACHE_TAG || (e.regular && (e.flags & DATALESS) == 0 && valid_cache_tag(dir, e.ino)) {
         me.marks = me.marks | mark
+        if mark == CACHE_TAG { me.cache_tag = true }
     }
     if mark == GIT && e.regular && (e.flags & DATALESS) == 0 && linked_tree(dir) { me.marks = me.marks | LINKED }
     if skip_entry(e) {
