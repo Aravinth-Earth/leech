@@ -25,6 +25,14 @@ Pass a folder to limit the scan. Use `leech /` for **This Mac**. macOS can restr
 
 The [Homebrew formula](https://github.com/cyriltovena/homebrew-tap) installs a prebuilt command with an ad hoc signature. The binary has no Apple notarization.
 
+## Mac updates
+
+In the map window, choose **Leech → Check for Updates…** to see the latest stable [GitHub release](https://github.com/cyriltovena/leech/releases) and its plain-text notes. [Transfusion](https://github.com/cyriltovena/transfusion) checks the running copy. No scan data goes to GitHub. [View the update panel](docs/updates.png).
+
+For a verified Homebrew install, Leech checks the cask or formula with `brew info` when a newer release exists. **Install Update** uses Homebrew only if the unpinned package matches the release. A separately signed direct app can use Sparkle. Loose binaries, pinned packages and unsupported apps keep the release link.
+
+Updates are manual by default. Select **Automatically install updates when Leech is idle** to check when the map opens and daily while it stays open. Clear the checkbox to stop future automatic updates. Leech waits for scans, worktree checks and cleanup before it starts an install or restart. Choose **Update Ready… → Restart Leech** when you are ready.
+
 ## Mac menu bar
 
 Choose **Leech → Show Leech in Menu Bar**, or run `leech --menu-bar`. Click the drop to check the free space on your startup disk. [View the panel](docs/menu-bar.png). The value refreshes once a minute, when the Mac wakes and when you open the panel. You can close the map without stopping the menu bar.
@@ -144,4 +152,6 @@ Run `./leech "$HOME" --time` to print scan statistics without opening a window. 
 
 ## Homebrew release
 
-Run `./scripts/release-macos.sh` on Apple silicon with the pinned Blood toolchain. Set `BLOOD_ROOT` to its install directory if needed. Attach both universal archives (the CLI and the separate `-app.tar.gz` bundle) and both checksums from `dist/` to the matching stable GitHub release. The tap checks for updates twice an hour.
+Set `VERSION` in `updates.blood` for both the standalone binary and the app bundle. Run `./scripts/release-macos.sh` on Apple silicon with the pinned Blood toolchain. Set `BLOOD_ROOT` to its install directory if needed. Attach both universal archives (the CLI and the separate `-app.tar.gz` bundle) and both checksums from `dist/` to the matching stable GitHub release. The tap checks for updates twice an hour.
+
+Keep both Homebrew archives free of Sparkle and the Transfusion plug-in. For a direct distribution, use [Transfusion’s separate staging and signing steps](https://github.com/cyriltovena/transfusion/tree/v0.1.0-alpha.6#release-automation-for-direct-apps) on a copy of `dist/Leech.app` with repository `cyriltovena/leech`. Keep the direct ZIP and signed feed separate from the tap archives.

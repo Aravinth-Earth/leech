@@ -1193,3 +1193,197 @@ test "This Mac totals include caches outside Home and keep Trash separate" {
         assert after == d.sums[Kind.Caches.ix()].bytes && kept == trash
     }
 }
+
+test "updates show the current changelog and link to the exact stable tag" {
+    let json = r#"{"tag_name":"v1.0.0","body":"<b>Map</b>","html_url":"https://example.org","draft":false,"prerelease":false}"#
+    let release = transfusion.latest("1.0.0", json)?
+    let current = transfusion.Snapshot {
+        status: .Current, release, installation: .Unknown, action: .ShowRelease, progress: .None, http_status: 200
+    }
+    let panel = update_panel(current, false)
+    assert panel.heading == "Leech is up to date" && panel.notes == "<b>Map</b>"
+    assert panel.url == "https://github.com/cyriltovena/leech/releases/tag/v1.0.0"
+    assert !panel.can_opt_in
+    current.installation = .Homebrew(.Unavailable)
+    assert update_panel(current, false).can_opt_in
+    current.release = .None
+    current.status = .Failed(.RateLimit)
+    let error = update_panel(current, false)
+    assert error.detail.contains("limit") && error.notes.is_empty() && error.url.is_empty()
+}
+
+test "updates offer installation only for a matching verified provider" {
+    let json = r#"{"tag_name":"1.0.0","body":null,"draft":false,"prerelease":false}"#
+    let next = transfusion.Snapshot {
+        status: .Available, release: transfusion.latest("0.1.5", json)?,
+        installation: .Homebrew(.Unavailable), action: .ShowRelease, progress: .None, http_status: 200
+    }
+    let brew = update_panel(next, false)
+    assert brew.heading == "Leech 1.0.0 is available" && brew.command == 0 && !brew.can_opt_in
+    assert brew.url == "https://github.com/cyriltovena/leech/releases/tag/1.0.0"
+    next.installation = .Homebrew(.Pinned)
+    let pinned = update_panel(next, false)
+    assert pinned.detail.contains("pinned") && pinned.command == 0 && !pinned.can_opt_in
+    next.installation = .Unknown
+    let manual = update_panel(next, true)
+    assert manual.detail.contains("manually") && manual.command == 0 && manual.url == brew.url
+
+    next.action = .UpgradeFormula
+    assert !installable(next)
+    next.installation = .Homebrew(.Ready)
+    let ready = update_panel(next, false)
+    assert ready.command == INSTALL && ready.can_opt_in && ready.detail.contains("Homebrew")
+    assert update_panel(next, true).command == 0
+    next.action = .Defer
+    assert update_panel(next, false).command == 0
+    next.action = .AskSparkle
+    assert !installable(next)
+    next.installation = .Direct
+    let direct = update_panel(next, false)
+    assert direct.command == INSTALL && direct.can_opt_in && direct.detail.contains("Sparkle")
+    next.action = .UpgradeFormula
+    assert !installable(next)
+}
+
+test "updates require a separate idle restart and retain the release link on failure" {
+    let next = transfusion.Snapshot {
+        status: .Installing, release: transfusion.latest("0.1.5", r#"{"tag_name":"v1.0.0","draft":false,"prerelease":false}"#)?,
+        installation: .Homebrew(.Ready), action: .ShowRelease, progress: .Some(32), http_status: 200
+    }
+    let progress = update_panel(next, false)
+    assert progress.detail.contains("32%") && progress.command == 0
+    next.status = .RestartRequired
+    assert update_panel(next, true).command == 0
+    assert update_panel(next, false).command == RESTART
+    next.status = .Restarting
+    assert update_panel(next, false).command == 0
+    next.status = .Failed(.Relaunch)
+    let failed = update_panel(next, false)
+    assert failed.detail.contains("manually") && failed.command == 0 && !failed.url.is_empty()
+}
+
+test "updates cannot interrupt scans, cleanup confirmation or moves to Trash" {
+    let a = with_item(.Node)
+    assert a.can_restart_for_update()
+    a.checking = .Some(0)
+    assert !a.can_restart_for_update()
+    a.checking = .None
+    a.armed = true
+    assert !a.can_restart_for_update()
+    a.armed = false
+    a.bulk.review = true
+    assert !a.can_restart_for_update()
+    a.bulk.review = false
+    a.bulk.pending = 1
+    assert !a.can_restart_for_update()
+    a.bulk.pending = 0
+    a.busy = true
+    assert !a.can_restart_for_update()
+    a.busy = false
+    a.act(.Rescan)
+    assert a.reading && !a.can_restart_for_update()
+}
+
+test "updates start idle and reject installation or restart without a verified release" {
+    if std.os.target() != .MacOs { return }
+    provide { transfusion.Native } {
+        let config = update_config()
+        config.repo = ""
+        let updater = transfusion.Updater.new(config)
+        assert updater.poll(transfusion.Policy {}).status is .Idle
+        assert updater.check()
+        let failed = updater.poll(transfusion.Policy { busy: false })
+        assert failed.status is .Failed(.Configuration)
+        let panel = update_panel(failed, false)
+        assert panel.command == 0 && !panel.can_opt_in && panel.url.is_empty()
+        assert !updater.install(false) && !updater.restart(false)
+    }
+}
+
+test "update checks can retry and keep unsupported, pinned and unavailable copies manual" {
+    if std.os.target() != .MacOs { return }
+    provide { transfusion.Native } {
+        let config = update_config()
+        assert config.probe_formula && config.formula == "cyriltovena/tap/leech"
+        assert config.bundle_id == "com.github.cyriltovena.leech"
+        config.current = "1.0.0"
+        let json = r#"{"tag_name":"v2.0.0","body":"<b>Notes</b>","draft":false,"prerelease":false}"#
+        let idle = transfusion.Policy { busy: false }
+        let sources: Vec<transfusion.Installation> = [.Unknown, .Homebrew(.Pinned), .Homebrew(.Unavailable)]
+        for source in sources {
+            let u = transfusion.Updater.fixture(config, transfusion.Fixture { body: json.clone(), installation: source })
+            assert u.check() && u.cancel() && u.poll(idle).status is .Cancelled
+            assert u.check()
+            let next = u.poll(idle)
+            let panel = update_panel(next, false)
+            assert next.status is .Available && panel.notes == "<b>Notes</b>" && panel.command == 0
+            assert panel.url == "https://github.com/cyriltovena/leech/releases/tag/v2.0.0"
+            assert !u.install(false) && !u.restart(false)
+        }
+        let bad = transfusion.Updater.fixture(config, transfusion.Fixture { body: "{" })
+        assert bad.check()
+        let invalid = update_panel(bad.poll(idle), false)
+        assert invalid.detail.contains("invalid") && invalid.notes.is_empty() && invalid.url.is_empty()
+        let limited = transfusion.Updater.fixture(config, transfusion.Fixture { body: json, http_status: 429 })
+        assert limited.check()
+        let error = update_panel(limited.poll(idle), false)
+        assert error.detail.contains("limit") && error.notes.is_empty() && error.url.is_empty()
+    }
+}
+
+test "updates defer automatic install, respect opt-out and require an idle restart" {
+    if std.os.target() != .MacOs { return }
+    provide { transfusion.Native } {
+        let config = update_config()
+        let fixture = transfusion.Fixture {
+            body: r#"{"tag_name":"v2.0.0","draft":false,"prerelease":false}"#,
+            installation: .Homebrew(.Ready)
+        }
+        let busy = transfusion.Policy { automatic: true, busy: true }
+        let idle = transfusion.Policy { automatic: true, busy: false }
+        let manual = transfusion.Policy { busy: false }
+        let brew = transfusion.Updater.fixture(config, fixture)
+        assert brew.poll(busy).status is .Checking
+        assert brew.poll(busy).action is .Defer && !brew.install(true)
+        assert brew.poll(manual).status is .Available
+        assert brew.poll(idle).status is .Available
+        assert brew.install(false) && !brew.cancel()
+        assert brew.poll(manual).progress is .Some(50)
+        assert brew.poll(manual).status is .RestartRequired && !brew.restart(true)
+        assert brew.restart(false) && !brew.restart(false)
+        assert brew.poll(manual).status is .Restarting
+
+        fixture.installation = .Direct
+        let direct = transfusion.Updater.fixture(config, fixture)
+        assert direct.poll(busy).status is .Checking
+        assert direct.poll(busy).action is .Defer
+        assert direct.poll(idle).status is .Installing
+        assert direct.poll(idle).progress is .Some(50)
+        assert direct.poll(idle).status is .RestartRequired && !direct.restart(true)
+        assert !direct.restart(false) && direct.poll(idle).status is .Restarting
+    }
+}
+
+test "update failures never authorize quit" {
+    if std.os.target() != .MacOs { return }
+    provide { transfusion.Native } {
+        let idle = transfusion.Policy { busy: false }
+        let outcomes: Vec<transfusion.Outcome> = [.InstallFailure, .SignatureFailure, .RestartFailure]
+        for outcome in outcomes {
+            let u = transfusion.Updater.fixture(update_config(), transfusion.Fixture {
+                body: r#"{"tag_name":"v2.0.0","draft":false,"prerelease":false}"#,
+                installation: if outcome is .SignatureFailure { .Direct } else { .Homebrew(.Ready) }, outcome
+            })
+            assert u.check() && installable(u.poll(idle)) && u.install(false)
+            assert u.poll(idle).progress is .Some(50)
+            let result = u.poll(idle)
+            if outcome is .RestartFailure {
+                assert result.status is .RestartRequired && !u.restart(false)
+                result = u.poll(idle)
+            }
+            assert result.status is .Failed(_) && !u.restart(false)
+            let panel = update_panel(result, false)
+            assert panel.command == 0 && !panel.url.is_empty()
+        }
+    }
+}
