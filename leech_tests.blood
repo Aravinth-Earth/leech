@@ -699,6 +699,8 @@ test "category fill follows relative size even when rows change order" {
 test "category hover stirs one bar and preserves click filtering" {
     let a = with_item(.Node)
     a.picked = .None
+    // macOS reserves space for the drop only when flow is enabled.
+    a.flow.enabled = true
     a.liquid = true
     a.resize(1440.0, 900.0)
     for _ in 0..200u64 { let _ = a.advance(0.016) }

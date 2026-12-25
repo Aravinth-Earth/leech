@@ -43,6 +43,15 @@ The Nix build enables liquid tiles and the 3D view through Vulkan. If a material
 
 For local development with Blood 0.0.22 already installed, run `nix develop`, then `blood pkg fetch` and `blood test`.
 
+To smoke-test the packaged renderer without a desktop session, run:
+
+```sh
+nix build
+python3 tools/linux-smoke.py result/bin/leech
+```
+
+The smoke needs Python 3 and a Vulkan driver. To use Mesa's software driver (Lavapipe), set `VK_DRIVER_FILES` to the path of its `lvp_icd` JSON file before running the script. The script checks scan totals and the 2D cleanup tile, then opens 3D on a second sample and verifies cutaway shading rather than just a complete frame.
+
 ## Windows preview
 
 Use Windows 10 or 11 on a processor that supports x86-64-v3; AVX2 alone is not sufficient. Extract the Windows zip from [Releases](https://github.com/cyriltovena/leech/releases). Open **Leech.exe** to scan your user profile. The preview is unsigned. If Windows reports a missing VCRUNTIME140.dll, install the [Microsoft Visual C++ x64 runtime](https://aka.ms/vc14/vc_redist.x64.exe). You can also drag a folder onto the executable or use PowerShell.
