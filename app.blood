@@ -14,13 +14,16 @@ priv const EBB: f32 = 0.95
 /// While the disk is read, the map is laid out again this often, in seconds.
 priv const REFRESH: f32 = 0.16
 
-pub enum Job { Scan, Check { node: u32, path: str, online: bool }, Trash { node: u32, path: str, identity: EntryId, file: bool }, Reveal { path: str }, OpenFolder { path: str } }
+@derive(Copy) pub enum TrashTarget { Cache, File, Folder { bytes: u64, files: u32 } }
+pub enum Job { Scan, Check { node: u32, path: str, online: bool }, Trash { node: u32, path: str, identity: EntryId, target: TrashTarget }, Reveal { path: str }, OpenFolder { path: str } }
 pub enum Done { Checked { node: u32, review: Review }, Trashed { node: u32, problem: str } }
 
+@derive(Copy, Eq) pub enum Gesture { Select, Extend, Open, Menu }
+
 @derive(Eq) pub enum Msg {
-    ToggleFolder(u32), ToggleFile(u32), ClearBulk, ReviewBulk, MoveBulk, FileLocation, ReviewList, ThreeD(bool), Replay, Pause, Detail, Large, Trace(u32), Release { x: f32, y: f32 },
+    ToggleFolder(u32), ToggleItem(u32), ClearBulk, ReviewBulk, MoveBulk, FileLocation, ReviewList, ThreeD(bool), Replay, Pause, Detail, Large, Trace(u32), Release { x: f32, y: f32 },
     Trees(bool), CheckTree(bool), Search(str), Size(u64), StirCategory { kind: Kind, x: f32 }, Category(Kind), ResetFilters, Layout(bool), Sort, Page(bool), Locate,
-    Hover { x: f32, y: f32 }, Leave, Press { x: f32, y: f32 }, Go(u32), Up, Age(u64), Pick(u32), Drain, Reveal, OpenFolder, CopyPath, Rescan }
+    Hover { x: f32, y: f32 }, Leave, Press { x: f32, y: f32, gesture: Gesture }, Go(u32), Up, Age(u64), Pick(u32), Drain, Reveal, OpenFolder, CopyPath, Rescan }
 
 /// The size of the whole volume and what is free on it, in bytes. Zero when unknown.
 @derive(Copy) pub struct Space { total: u64 = 0, free: u64 = 0 }
@@ -67,6 +70,8 @@ pub struct App {
     hover: Option<u32> = .None
     mouse: Option<(f32, f32)> = .None
     picked: Option<u32> = .None
+    menu: bool = false
+    drag_gesture: Gesture = .Select
     /// The next press of the button moves the picked folder to the Trash.
     armed: bool = false
     bulk: Bulk = Bulk {}
@@ -226,6 +231,8 @@ fn App.page_size(a: App) -> u64 {
 fn App.go(mut a: App, node: u32) {
     a.armed = false
     if node == a.focus { a.restack(); return }
+    // A matched cache carries the total for its children. Show those children at full size.
+    if a.disk.item_at(node).is_some() && !a.filters.trees { a.matches_only = false }
     let full = a.map_rect()
     let old = a.focus
     a.past = move a.cells
@@ -251,17 +258,33 @@ fn App.go(mut a: App, node: u32) {
     a.hover = .None
 }
 
-/// The cell that a click at a point is about: bloat or a frame's title directly, otherwise the
-/// outermost folder there, so that a click goes one level down and not to the bottom.
+/// A frame title selects its folder. A child tile selects the exact item under the pointer.
 fn App.target(a: App, x: f32, y: f32) -> Option<u64> {
     let .Some(i) = hit(a.cells, x, y) else { return .None }
-    let c = a.cells[i]
-    if c.node == REST && (a.selecting_files() || c.depth == 0) { return .None }
-    if a.selecting_files() { return .Some(i) }
-    if c.group || c.node != REST && a.disk.item_at(c.node) is .Some(_) { return .Some(i) }
-    let k = i
-    while a.cells[k].depth > 0 { k -= 1 }
-    .Some(k)
+    if a.cells[i].node == REST { .None } else { .Some(i) }
+}
+
+priv fn App.select_tile(mut a: App, node: u32, gesture: Gesture) {
+    if a.disk.bytes(node) == 0 { return }
+    a.armed = false
+    a.note = ""
+    if gesture == .Extend && std.os.target_os() == 1 && !a.reading && !a.busy {
+        if a.picked is .Some(first) {
+            a.bulk = Bulk { manual: true, nodes: [first] }
+            a.picked = .None
+        }
+        if a.selecting_items() { a.toggle_item(node); return }
+    }
+    a.menu = gesture == .Menu && std.os.target_os() == 1
+    if a.menu && a.selecting_items() && a.bulk.nodes.contains(node) { return }
+    a.bulk = Bulk {}
+    if gesture == .Open && a.picked == Option.Some(node) && a.disk.is_dir(node) {
+        a.picked = .None
+        a.flow.overview = false
+        a.go(node)
+        return
+    }
+    a.picked = .Some(node)
 }
 
 fn App.filter_changed(mut a: App) {
@@ -277,6 +300,12 @@ fn App.filter_changed(mut a: App) {
 
 pub fn App.act(mut a: App, msg: Msg) {
     if a.bulk.pending > 0 { return }
+    if a.bulk.review {
+        match msg {
+            .Press { .. } | .Release { .. } | .ToggleItem(_) => return
+            _ => {}
+        }
+    }
     if !a.bulk.nodes.is_empty() {
         match msg {
             .Up => {
@@ -284,17 +313,17 @@ pub fn App.act(mut a: App, msg: Msg) {
                 return
             }
             .OpenFolder | .CopyPath => return
-            .ToggleFolder(_) if a.selecting_files() => return
-            .Press { .. } | .Release { .. } | .ToggleFile(_) if a.selecting_files() => {}
+            .ToggleFolder(_) if a.selecting_items() => return
+            .Press { .. } | .Release { .. } | .ToggleItem(_) if a.selecting_items() => {}
             .ToggleFolder(_) | .ReviewBulk | .MoveBulk | .ClearBulk | .Sort | .Page(_) | .Hover { .. } | .Leave | .StirCategory { .. } | .Pause | .Detail => {}
             _ => a.bulk = Bulk {}
         }
     }
     match msg {
         .ToggleFolder(node) => a.toggle_folder(node)
-        .ToggleFile(node) => a.toggle_file(node)
+        .ToggleItem(node) => a.toggle_item(node)
         .ClearBulk => { a.bulk = Bulk {} }
-        .ReviewBulk => { if !a.bulk.nodes.is_empty() { a.bulk.review = true } }
+        .ReviewBulk => a.review_selection()
         .MoveBulk => a.move_selection()
         .FileLocation => { if a.flow.pinned != NONE { a.picked = .Some(a.flow.pinned); a.armed = false; a.note = "" } }
         .ReviewList => { a.review = !a.review }
@@ -331,18 +360,7 @@ pub fn App.act(mut a: App, msg: Msg) {
             if a.flow.drag.is_none() { return }
             a.flow.drag = .None
             if a.flow.dragged { return }
-            if a.selecting_files() {
-                if !a.bulk.review && a.flow_hit(x, y, false) is .Some(node) { a.toggle_file(node) }
-                return
-            }
-            let .Some(n) = a.flow_hit(x, y, true) else { return }
-            a.armed = false
-            a.note = ""
-            if a.disk.is_dir(n) && a.disk.item_at(n).is_none() {
-                a.picked = .None
-                a.flow.overview = false
-                a.go(n)
-            } else { a.picked = .Some(n) }
+            if a.flow_hit(x, y) is .Some(node) { a.select_tile(node, a.drag_gesture) }
         }
         .Trees(on) => {
             if a.reading || a.busy || a.filters.trees == on { return }
@@ -385,7 +403,7 @@ pub fn App.act(mut a: App, msg: Msg) {
                         return
                     }
                 }
-                a.hover = a.flow_hit(x, y, false)
+                a.hover = a.flow_hit(x, y)
                 return
             }
             if hit(a.cells, x, y) is .Some(i) && !a.cells[i].group {
@@ -410,22 +428,25 @@ pub fn App.act(mut a: App, msg: Msg) {
             a.hover = if a.target(x, y) is .Some(i) { .Some(a.cells[i].top) } else { .None }
         }
         .Leave => { a.flow.drag = .None; a.hover = .None; a.mouse = .None }
-        .Press { x, y } => {
+        .Press { x, y, gesture } => {
             if a.flow.spread > 0.0 {
+                if gesture == .Menu {
+                    if a.flow_hit(x, y) is .Some(node) { a.select_tile(node, gesture) }
+                    return
+                }
+                a.drag_gesture = gesture
                 a.flow.drag = .Some((x, a.flow.turn))
                 a.flow.dragged = false
                 return
             }
             if a.zoom < 0.55 { return }
-            let .Some(i) = a.target(x, y) else { return }
+            let .Some(i) = a.target(x, y) else {
+                if gesture == .Select { a.picked = .None; a.bulk = Bulk {}; a.armed = false }
+                return
+            }
             let c = a.cells[i]
-            if a.selecting_files() { a.toggle_file(c.node); return }
-            if a.disk.bytes(c.node) == 0 { return }
-            a.armed = false
-            a.note = ""
-            if a.disk.is_dir(c.node) && !(a.disk.item_at(c.node) is .Some(_)) { a.picked = .None; a.go(c.node); return }
-            a.picked = .Some(c.node)
             a.cells[i].splash(x - c.at.x, 150.0)
+            a.select_tile(c.node, gesture)
         }
         .Go(node) => {
             a.picked = .None

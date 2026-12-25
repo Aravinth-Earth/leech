@@ -96,28 +96,29 @@ fn same_entry(path: str, identity: EntryId, file: bool) -> bool needs { std.os.L
     let kind = std.sys.stat_mode(st) & 0xF000
     if file {
         if std.os.target_os() != 1 || kind != 0x8000 || std.sys.stat_nlink(st) != 1 || (std.sys.stat_flags(st) & DATALESS) != 0 { return false }
-    } else if kind != 0x4000 { return false }
+    } else if kind != 0x4000 || (std.os.target_os() == 1 && (std.sys.stat_flags(st) & DATALESS) != 0) { return false }
     let modified = std.sys.stat_mtime(st)
     std.sys.stat_dev(st) == identity.device && std.sys.stat_ino(st) == identity.ino &&
         modified.sec == identity.seconds.to_i64() && modified.nsec == identity.nanos.to_i64()
 }
 
 /// A scan can start inside a checkout or through a symlink. Check the parents
-/// outside the scan too, before acting on a user-selected file.
+/// outside the scan too, before acting on a user-selected path.
 fn personal_path(path: str, home: str) -> bool needs { std.os.Libc } {
-    if home == "/" || !home.starts_with("/") || !path.starts_with("$home/") { return false }
+    if !personal_name(path, home) { return false }
     let st = std.sys.zero_stat()
+    if std.os.lstat_code(home, mut st) != 0 || (std.sys.stat_mode(st) & 0xF000) != 0x4000 { return false }
     let dir = std.path.parent(path) ?? ""
     while dir.starts_with("$home/") {
         if std.os.lstat_code(dir, mut st) != 0 || (std.sys.stat_mode(st) & 0xF000) != 0x4000 { return false }
         if std.os.lstat_code("$dir/.git", mut st) != std.os.ENOENT { return false }
         dir = std.path.parent(dir) ?? ""
     }
-    dir == home
+    dir == home && std.os.lstat_code("$home/.git", mut st) == std.os.ENOENT
 }
 
 /// Runs the slow desktop tools away from the window's thread.
-fn work_off(jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>, home: str) needs { std.sys.Process, std.sys.Fs, std.os.Libc } {
+fn work_off(jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>, home: str) needs { std.sys.Process, std.sys.Fs, std.os.Libc, Folder } {
     loop {
         let job = try { jobs.recv()? } catch { std.sync.ChannelClosed {} => return }
         match move job {
@@ -126,11 +127,16 @@ fn work_off(jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>, home: 
                 let review = review_tree(usual_path(path), online)
                 let _ = results.try_send(.Checked { node, review })
             }
-            .Trash { node, path, identity, file } => {
-                let target = usual_path(path)
+            .Trash { node, path, identity, target } => {
+                let name = usual_path(path)
+                let valid = match target {
+                    .Cache => same_entry(name, identity, false)
+                    .File => personal_path(name, home) && same_entry(name, identity, true)
+                    .Folder { bytes, files } => personal_path(name, home) && same_folder(name, identity, bytes, files) && personal_path(name, home)
+                }
                 let problem = if std.os.target_os() == 2 { "Use File Explorer to review this folder." }
-                    else if (!file || personal_path(target, home)) && same_entry(target, identity, file) { trash_path(target) }
-                    else { "Item changed or inaccessible. Rescan before cleanup." }
+                    else if valid { trash_path(name) }
+                    else { "Item changed or protected. Rescan before cleanup." }
                 let _ = results.try_send(.Trashed { node, problem })
             }
             .Reveal { path } => {
@@ -216,7 +222,7 @@ fn window(move app: App, jobs: std.sync.Channel<Job>, results: std.sync.Channel<
 }
 
 /// One scan and the time until the next one. True when the user asks for another.
-fn session(mut app: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) -> bool needs { std.sys.Fs, ui.WindowHost, std.tasks.Tasks, std.os.Libc, Folder } {
+fn session(mut app: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) -> bool needs { std.sys.Fs, ui.WindowHost, Skin, std.tasks.Tasks, std.os.Libc, Folder } {
     let scan = Scan.new()
     defer (move scan).close()
     let root = app.disk.root.clone()
@@ -231,7 +237,7 @@ fn session(mut app: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, jobs: std.
     again
 }
 
-fn turn(mut app: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, scan: Scan, jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) -> bool needs { std.sys.Fs, ui.WindowHost } {
+fn turn(mut app: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, scan: Scan, jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) -> bool needs { std.sys.Fs, ui.WindowHost, Skin } {
     let ev: buf<ui.engine.HostEvent> = std.buf.filled<ui.engine.HostEvent>(32, ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 })
     let started = std.perf.now_ns()
     let last = started
@@ -240,6 +246,18 @@ fn turn(mut app: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, scan: Scan, j
         let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut ev, 0, 32)
         let open = sh.poll_inputs_with(if moving { 1 } else { 60 }, mut into, mut scene, mut app, ui.OutlineText {}, draw) { mut a, move msg, move cmds => a.act(msg); move cmds }
         if !open { return false }
+        if std.os.target_os() == 1 && std.mem.replace(mut app.menu, false) {
+            let node = app.picked ?? NONE
+            let kind: u32 = if node == NONE { 0 } else if app.disk.is_dir(node) { 2 } else { 1 }
+            match Skin.context_menu(kind, if app.can_review() { 1 } else { 0 }) {
+                1 => { if kind == 2 { app.act(.Go(node)) } }
+                2 => app.act(.Reveal)
+                3 => app.act(.CopyPath)
+                4 => app.act(.ReviewBulk)
+                _ => {}
+            }
+            scene.invalidate()
+        }
         if std.mem.replace(mut app.copy_path, .None) is .Some(path) {
             let _ = sh.clipboard_write(usual_path(path))
         }

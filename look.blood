@@ -50,6 +50,11 @@ priv fn fit<M>(mut v: ui.View<M>, s: str, w: f32, f: ui.Font, cut: Cut) -> str {
 pub fn draw(a: App, mut v: ui.View<Msg>) {
     let (mw, mh) = a.map_size()
     if std.os.target_os() == 1 {
+        if (a.picked.is_some() || !a.bulk.nodes.is_empty()) && !a.bulk.review {
+            v.key(ui.KeyIn.Backspace, ui.Mods {}, .ReviewBulk)
+            v.key(ui.KeyIn.Backspace, ui.Mods { cmd: true }, .ReviewBulk)
+            v.key(ui.KeyIn.Delete, ui.Mods {}, .ReviewBulk)
+        }
         v.key(ui.KeyIn.Char { ch: 'o' }, ui.Mods { cmd: true }, .OpenFolder)
         v.key(ui.KeyIn.Char { ch: 'c' }, ui.Mods { cmd: true, opt: true }, .CopyPath)
     }
@@ -65,7 +70,12 @@ pub fn draw(a: App, mut v: ui.View<Msg>) {
                     .Up { button: .Left } => .Send(.Release { x: e.x, y: e.y })
                     .Cancel => .Send(.Leave)
                     .Leave => .Send(.Leave)
-                    .Down { button: .Left, .. } => .Send(.Press { x: e.x, y: e.y })
+                    .Down { button: .Right, .. } => if std.os.target_os() == 1 { .Send(.Press { x: e.x, y: e.y, gesture: .Menu }) } else { .Pass }
+                    .Down { button: .Left, clicks } => {
+                        let gesture: Gesture = if e.mods.ctrl && std.os.target_os() == 1 { .Menu }
+                            else if e.mods.cmd { .Extend } else if clicks == 2 { .Open } else { .Select }
+                        .Send(.Press { x: e.x, y: e.y, gesture })
+                    }
                     _ => .Pass
                 }
             }
@@ -185,7 +195,7 @@ priv fn map(a: App, mut v: ui.View<Msg>, w: f32, h: f32) {
 
 /// Everything on the map is paint on one node: thousands of cells cost no layout.
 priv fn vessels(a: App, mut v: ui.View<Msg>, cs: [Cell], from: ui.Rect, to: ui.Rect, full: ui.Rect, alpha: f32, incoming: bool = true) {
-    let files = a.selecting_files()
+    let manual = a.selecting_items()
     for c in cs {
         let r = carry(c.at, from, to)
         let k = alpha * c.seen
@@ -194,7 +204,7 @@ priv fn vessels(a: App, mut v: ui.View<Msg>, cs: [Cell], from: ui.Rect, to: ui.R
             windows_cell(mut v, c, r, k, a.hover == Option.Some(c.top) || a.picked == Option.Some(c.node))
             continue
         }
-        let _ = v.paint_rect(vessel_mark(c, r, alpha, a.hover == Option.Some(c.top) && c.node != REST, a.picked == Option.Some(c.node) || files && a.bulk.nodes.contains(c.node), a.time))
+        let _ = v.paint_rect(vessel_mark(c, r, alpha, a.hover == Option.Some(c.top) && c.node != REST, a.picked == Option.Some(c.node) || manual && a.bulk.nodes.contains(c.node), a.time))
     }
     for c in cs {
         if std.os.target_os() != 1 { break }
@@ -278,19 +288,19 @@ priv fn foot(a: App, mut v: ui.View<Msg>, w: f32) {
             v.button_box("detail", "File detail", .Fixed(80.0), .Fixed(26.0), control(mut v, a.flow.detail), .Detail)
             v.button_box("large", "1 GB+", .Fixed(56.0), .Fixed(26.0), control(mut v, a.flow.large), .Large)
             let node = a.hover ?? a.flow.pinned
-            let hint = if node == NONE { "Drag to turn · Click to explore" } else { "${path_text(a, node)} · ${size_text(a.disk.bytes(node))}" }
+            let hint = if node == NONE { "Drag to turn · Click to select" } else { "${path_text(a, node)} · ${size_text(a.disk.bytes(node))}" }
             v.text("trace", fit(mut v, hint, w - 334.0, ui.Font.sized(12.0, ui.FACE_MEDIUM), .Front), font(mut v, 12.0, ui.FACE_MEDIUM, 0.86))
             return
         }
         let left = if std.os.target_os() == 1 && !a.reading && a.results.is_empty() && !a.disk.file_ids.is_empty() {
-            "Click a large file to see its cleanup options."
+            "Click to select · Double-click a folder to open · ⌘-click to add"
         } else { "Red is what your tools can build or download again." }
         if a.disk.denied > 0 && !a.reading {
             let count = count_text(a.disk.denied)
             left = if std.os.target_os() == 2 { "Windows could not read all entries in $count folders." } else if std.os.linux() { "Could not read all entries in $count folders." } else { "macOS kept $count folders private. Full Disk Access shows them." }
         }
         let right = if a.reading { "" } else { "${count_text(a.disk.files)} files in ${fixed(a.took.to_f64(), 1)} s" }
-        // Describe the same target that a click opens.
+        // Describe the same target that a click selects.
         if a.filters.trees { left = "Worktree sizes include source files. Review each one." }
         else if a.matches_only { left = "Area shows matching folder sizes" }
         else if a.filters.active() { left = "Red shows matches in the full folder" }
@@ -299,12 +309,7 @@ priv fn foot(a: App, mut v: ui.View<Msg>, w: f32) {
                 let node = a.cells[i].node
                 if node != REST {
                     left = path_text(a, node)
-                    if a.disk.is_dir(node) && hit(a.cells, at.0, at.1) is .Some(j) {
-                        let file = a.cells[j].node
-                        if file != REST && file != node && !a.cells[j].group {
-                            left = "${a.disk.name(file)}  ·  ${size_text(a.disk.bytes(file))}     Click opens $left"
-                        }
-                    }
+                    if a.disk.is_dir(node) { left = "Double-click to open   ·   $left" }
                     let bad = a.disk.bloat(node)
                     right = if a.disk.item_at(node) is .Some(ix) { "${size_text(a.disk.bytes(node))} ${a.disk.items[ix].kind.label()}" }
                         else if bad > 0 { "${size_text(bad)} of ${size_text(a.disk.bytes(node))} to review" } else { size_text(a.disk.bytes(node)) }
@@ -327,7 +332,7 @@ priv fn panel(a: App, mut v: ui.View<Msg>) {
     let inner = PANEL_W - 44.0
     v.col("panel", ui.Box { w: .Fixed(PANEL_W), h: .Fill, pad: ui.Insets { left: 22.0, top: 18.0, right: 22.0, bottom: 18.0 } }) { mut v =>
         let d: view Disk = a.disk
-        if a.selecting_files() { bulk_review(a, mut v, inner); return }
+        if a.selecting_items() { bulk_review(a, mut v, inner); return }
         let unit = if a.filters.trees { if a.results.len() == 1 { "worktree" } else { "worktrees" } } else if a.results.len() == 1 { "folder" } else { "folders" }
         let lead = if a.reading { "Reading ${count_text(d.files)} files" } else { "${count_text(a.results.len())} $unit to review" }
         let drop: f32 = if a.h < 720.0 { 69.0 } else { 88.0 }
@@ -534,17 +539,17 @@ pub fn title(d: Disk, it: Item) -> str {
 
 priv fn bulk_review(a: App, mut v: ui.View<Msg>, w: f32) {
     let count = a.bulk.nodes.len()
-    let files = a.selecting_files()
-    let label = if files { if count == 1 { "1 file" } else { "${count_text(count)} files" } }
+    let manual = a.selecting_items()
+    let label = if manual { if count == 1 { "1 item" } else { "${count_text(count)} items" } }
         else if count == 1 { "1 folder" } else { "${count_text(count)} folders" }
-    v.text("review", if a.bulk.review { "Review cleanup" } else { "Select files" }, font(mut v, 21.0, ui.FACE_SEMIBOLD, 1.0))
+    v.text("review", if a.bulk.review { "Review cleanup" } else { "Selection" }, font(mut v, 21.0, ui.FACE_SEMIBOLD, 1.0))
     v.spacer("gap", .Fill, .Fixed(6.0))
     v.text("selected", "$label  ·  ${size_text(a.bulk_size() + a.bulk.moved)}", font(mut v, 14.0, ui.FACE_MEDIUM, 0.84))
     v.spacer("listGap", .Fill, .Fixed(14.0))
     v.scroll("selectedPaths", ui.Box { w: .Fixed(w), h: .Fill }) { mut v =>
         for node in a.bulk.nodes {
             v.col("item$node", ui.Box { w: .Fixed(w), gap: 4.0, pad: ui.Insets { bottom: 14.0 } }) { mut v =>
-                if !a.bulk.review { v.on_click(.ToggleFile(node)) }
+                if !a.bulk.review { v.on_click(.ToggleItem(node)) }
                 v.row("summary", ui.Box { w: .Fixed(w) }) { mut v =>
                     let name = fit(mut v, a.disk.name(node), w - 90.0, ui.Font.sized(13.0, ui.FACE_SEMIBOLD), .Middle)
                     v.text("name", name, font(mut v, 13.0, ui.FACE_SEMIBOLD, 1.0))
@@ -552,16 +557,22 @@ priv fn bulk_review(a: App, mut v: ui.View<Msg>, w: f32) {
                     v.text("bytes", size_text(a.disk.bytes(node)), font(mut v, 13.0, ui.FACE_MEDIUM, 0.82))
                 }
                 v.text_box("path", path_text(a, node), .Fixed(w), .Hug, font(mut v, 12.0, ui.FACE_REGULAR, 0.70))
+                if !a.bulk.review && !a.can_select_item(node) && !a.disk.can_trash(node) {
+                    v.text_box("protected", selection_hint(a, node), .Fixed(w), .Hug, font(mut v, 12.0, ui.FACE_MEDIUM, 0.88))
+                }
             }
         }
     }
     v.spacer("actionsGap", .Fill, .Fixed(12.0))
     if !a.bulk.review {
-        v.text_box("hint", "Click more files on the map. Click a selected file to remove it from this list.", .Fixed(w), .Hug, font(mut v, 13.0, ui.FACE_REGULAR, 0.84))
+        let ready = a.can_review()
+        let hint = if a.note != "" { a.note.clone() } else if !ready { "Remove protected items to continue. Click a row to remove it." }
+            else { "⌘-click to change the selection. A folder includes all its contents." }
+        v.text_box("hint", hint, .Fixed(w), .Hug, font(mut v, 13.0, ui.FACE_REGULAR, 0.84))
         v.spacer("gap2", .Fill, .Fixed(8.0))
         v.row("edit", ui.Box { w: .Fixed(w), gap: 8.0 }) { mut v =>
             // Keep Review away from the confirmation target on the next screen.
-            v.button_box("reviewFiles", "Review files", .Fixed(104.0), .Fixed(34.0), control(mut v, true), .ReviewBulk)
+            if ready { v.button_box("reviewItems", "Review", .Fixed(104.0), .Fixed(34.0), control(mut v, true), .ReviewBulk) }
             v.space()
             v.button_box("clear", "Clear", .Fixed(70.0), .Fixed(34.0), control(mut v, false), .ClearBulk)
         }
@@ -571,10 +582,10 @@ priv fn bulk_review(a: App, mut v: ui.View<Msg>, w: f32) {
         v.text("progress", "Moving to Trash · ${a.bulk.pending} left", font(mut v, 13.0, ui.FACE_MEDIUM, 0.9))
         return
     }
-    v.text("notice", "Check the paths before you confirm.", font(mut v, 12.0, ui.FACE_MEDIUM, 0.8))
+    v.text("notice", "Check all paths. Folders include all contents.", font(mut v, 12.0, ui.FACE_MEDIUM, 0.8))
     v.spacer("confirmGap", .Fill, .Fixed(8.0))
     v.row("confirm", ui.Box { w: .Fixed(w), gap: 8.0 }) { mut v =>
-        let back: f32 = if files { 104.0 } else { 70.0 }
+        let back: f32 = if manual { 104.0 } else { 70.0 }
         v.button_box("back", "Back", .Fixed(back), .Fixed(34.0), control(mut v, false), .Up)
         let red = v.style(ui.Style { radius: 8.0, font: ui.Font.aligned(13.0, ui.FACE_SEMIBOLD, .Center), text_trim: .Cap, pad: ui.Insets.xy(2.0, 5.0), color: .Some(ink(BONE, 1.0)), bg: .Some(ink(FRESH, 1.0)), hover_bg: .Some(ink(0xec2a40, 1.0)) })
         v.button_box("confirm", "Move $label to Trash", .Fixed(w - back - 8.0), .Fixed(34.0), red, .MoveBulk)
@@ -638,13 +649,26 @@ priv fn largest(a: App, d: Disk, mut v: ui.View<Msg>, w: f32) {
     }
 }
 
+fn selection_hint(a: App, node: u32) -> str {
+    if std.os.target_os() != 1 { return "Leech cannot tell if you need it" }
+    if a.can_select_item(node) { return "⌘-click to add · Delete to review" }
+    let path = a.disk.path(node)
+    if path.contains("/System/Library/AssetsV2/com_apple_MobileAsset_iOSSimulatorRuntime") {
+        return "macOS manages this runtime. Use Xcode → Settings → Components."
+    }
+    if path.starts_with("/System/Library/") || path.starts_with("/System/Volumes/Data/System/") { return "macOS manages this folder." }
+    if a.filters.trees || a.matches_only { return "Review personal items in All files." }
+    if a.disk.nodes[node.to_u64()].incomplete { return "Leech could not check all contents." }
+    "Protected item or outside your home folder."
+}
+
 priv fn card(a: App, d: Disk, node: u32, mut v: ui.View<Msg>, w: f32) {
     let s = v.style(ui.Style { radius: 12.0, bg: .Some(ink(SOLID, 1.0)), pad: ui.Insets.xy(16.0, if a.h < 695.0 { 10.0 } else { 16.0 }), border_w: 1.0, border: .Some(ink(0x382c2e, 1.0)) })
     let bold = ui.Font.sized(15.0, ui.FACE_SEMIBOLD)
     v.col("card", ui.Box { w: .Fixed(w), style: s, gap: 3.0 }) { mut v =>
         let plain = v.style(ui.Style { radius: 8.0, font: ui.Font.aligned(13.0, ui.FACE_MEDIUM, .Center), text_trim: .Cap, pad: ui.Insets.xy(2.0, 4.0), color: .Some(ink(BONE, 0.92)), bg: .Some(ink(0x332a2c, 1.0)), hover_bg: .Some(ink(0x453a3c, 1.0)) })
         let item = a.item()
-        let kind = if item is .Some(it) { it.kind.label() } else { "One large file" }
+        let kind = if item is .Some(it) { it.kind.label() } else if d.is_dir(node) { "Folder" } else { "One large file" }
         let name = if item is .Some(it) { title(d, it) } else { d.name(node) }
         v.row("title", ui.Box { w: .Fixed(w - 34.0), align: .Center }) { mut v =>
             v.text("kind", kind, font(mut v, 12.0, ui.FACE_MEDIUM, 0.72))
@@ -672,20 +696,22 @@ priv fn card(a: App, d: Disk, node: u32, mut v: ui.View<Msg>, w: f32) {
         if item is .Some(it) {
             if !a.reading && it.kind != .Tree { v.text("age", "Last change ${age_text(it.age_days(d.now))}", font(mut v, 12.5, ui.FACE_REGULAR, 0.72)) }
             v.text("back", if it.kind == .Tree { "Review only · no files will move" } else if d.bloat(node) == 0 { "Outside the current filters" } else { it.kind.remedy() }, font(mut v, 12.5, ui.FACE_REGULAR, 0.72))
-        } else { v.text("back", "Leech cannot tell if you need it", font(mut v, 12.5, ui.FACE_REGULAR, 0.72)) }
+        } else {
+            v.text_box("back", selection_hint(a, node), .Fixed(w - 34.0), .Hug, font(mut v, 12.5, ui.FACE_REGULAR, 0.78))
+        }
         v.spacer("gap", .Fill, .Fixed(if a.h < 695.0 { 6.0 } else { 12.0 }))
         if a.note != "" { v.text("note", a.note, font(mut v, 12.0, ui.FACE_MEDIUM, 0.9)); v.spacer("ng", .Fill, .Fixed(8.0)) }
         v.row("buttons", ui.Box { gap: 8.0 }) { mut v =>
             let can_trash = d.can_trash(node)
-            let file = item.is_none() && a.can_select_file(node)
-            if file {
-                v.button_box("selectFile", "Select for Trash", .Fixed(w - 34.0 - 84.0), .Fixed(34.0), plain, .ToggleFile(node))
+            let personal = item.is_none() && a.can_select_item(node)
+            if personal {
+                v.button_box("selectItem", "Select for Trash", .Fixed(w - 34.0 - 84.0), .Fixed(34.0), plain, .ToggleItem(node))
             } else if can_trash {
                 let red = v.style(ui.Style { radius: 8.0, font: ui.Font.aligned(13.0, ui.FACE_SEMIBOLD, .Center), text_trim: .Cap, pad: ui.Insets.xy(2.0, 5.0), opacity: if a.reading { 0.4 } else { 1.0 }, color: .Some(ink(if a.armed { DEEP } else { BONE }, 1.0)), bg: .Some(if a.armed { ink(BONE, 1.0) } else { ink(FRESH, 1.0) }), hover_bg: .Some(if a.armed { ink(0xffffff, 1.0) } else { ink(0xec2a40, 1.0) }) })
                 let text = if a.reading { "Scanning…" } else if a.busy { "Moving…" } else if a.armed { "Confirm move to Trash" } else { "Move to Trash" }
                 v.button_box("drain", text, .Fixed(w - 34.0 - 84.0), .Fixed(34.0), red, .Drain)
             }
-            v.button_box("reveal", if can_trash || file { "Reveal" } else if std.os.target_os() == 2 { "Show in File Explorer" } else if std.os.linux() { "Show parent" } else { "Show in Finder" }, .Fixed(if can_trash || file { 76.0 } else { w - 34.0 }), .Fixed(34.0), plain, .Reveal)
+            v.button_box("reveal", if can_trash || personal { "Reveal" } else if std.os.target_os() == 2 { "Show in File Explorer" } else if std.os.linux() { "Show parent" } else { "Show in Finder" }, .Fixed(if can_trash || personal { 76.0 } else { w - 34.0 }), .Fixed(34.0), plain, .Reveal)
         }
     }
 }
@@ -774,7 +800,7 @@ priv fn cutaway(a: App, mut v: ui.View<Msg>, full: ui.Rect) {
             if c.depth == 0 { red = c.top }
             let active = red == layer.branch && !a.flow.large
             let large = c.node != REST && !a.disk.is_dir(c.node) && c.bytes >= 1_000_000_000
-            let flags: u32 = (c.top % 32) * 16 + (if active { 1 } else { 0 }) + (if a.hover == Option.Some(c.node) { 2 } else { 0 }) + (if large { 4 } else { 0 })
+            let flags: u32 = (c.top % 32) * 16 + (if active { 1 } else { 0 }) + (if a.hover == Option.Some(c.node) || a.picked == Option.Some(c.node) || a.bulk.nodes.contains(c.node) { 2 } else { 0 }) + (if large { 4 } else { 0 })
             let mark = flow_mark(bounds, time, w, h, flags.to_f32(), m.skew, m.slope, thickness)
             mark.radius = strength
             let _ = v.paint_rect(mark)
@@ -795,7 +821,7 @@ priv fn cutaway(a: App, mut v: ui.View<Msg>, full: ui.Rect) {
         let _ = v.paint_rect(flow_mark(ui.Rect.new(x - 40.0, y - 20.0, 80.0, 40.0), time, 0.0, 0.0, -3.0, strength, 0.0, 0.0))
     }
     if k < 0.9 { return }
-    let hint = if a.flow.large { "Bright tiles show files of 1 GB or more" } else { "Drag to turn   ·   Click to open   ·   Compare sizes within each layer" }
+    let hint = if a.flow.large { "Bright tiles show files of 1 GB or more" } else { "Drag to turn   ·   Double-click to open a folder" }
     flow_text(mut v, hint, full.w * 0.5 - 190.0, full.h - 18.0, 410.0, 11.5, 0xcaa7ac)
     for i in 0..a.flow.layers.len() {
         let m = a.plane(i)

@@ -609,7 +609,7 @@ test "the cutaway projects and picks the same folder and folds back" {
     assert a.flow.layers.len() == 2
     let m = a.plane(1)
     let (x, y) = m.point(a.flow.layers[1].anchor, a.map_rect())
-    assert a.flow_hit(x, y, false) == Option.Some(2u32)
+    assert a.flow_hit(x, y) == Option.Some(2u32)
     a.act(.ThreeD(false))
     for _ in 0..60u64 { let _ = a.advance(0.02) }
     assert a.flow.spread == 0.0 && a.flow.layers.is_empty()
@@ -639,7 +639,7 @@ test "the file trace respects cleanup filters and never arms a deletion" {
     a.act(.Pause)
     for _ in 0..60u64 { let _ = a.advance(0.02) }
     assert a.flow.clock == 0.0 && a.flow.spread == 1.0
-    a.act(.Press { x: 200.0, y: 200.0 })
+    a.act(.Press { x: 200.0, y: 200.0, gesture: .Select })
     a.act(.Hover { x: 35.0, y: 200.0 })
     a.act(.Release { x: 35.0, y: 200.0 })
     assert a.flow.turn < 0.0 && a.picked.is_none()
@@ -928,10 +928,10 @@ test "Mac file selection reviews individual files and only subtracts successful 
         let first = a.cells[0].node
         let second = a.cells[1].node
         assert a.disk.file_ids.get_view(first).is_some()
-        assert a.can_select_file(first)
+        assert a.can_select_item(first)
         let before = a.disk.bytes(0)
         let keep = a.disk.bytes(second)
-        a.act(.ToggleFile(first))
+        a.act(.ToggleItem(first))
         assert a.bulk.nodes.is_empty()
         let scene = ui.Scene.open<Msg>(2048, a.w, a.h)
         let sh = ui.Window.headless(.Dark)
@@ -940,9 +940,9 @@ test "Mac file selection reviews individual files and only subtracts successful 
             scene.input_with(mut a, .Down { x: point.0, y: point.1 }, draw, test_action)
             scene.input_with(mut a, .Up { x: point.0, y: point.1 }, draw, test_action)
         }
-        assert a.selecting_files() && a.bulk.nodes.len() == 1 && a.bulk.nodes[0] == first
+        assert a.selecting_items() && a.bulk.nodes.len() == 1 && a.bulk.nodes[0] == first
         let r = a.cells[1].at
-        let pick = Msg.Press { x: r.x + 5.0, y: r.y + 5.0 }
+        let pick = Msg.Press { x: r.x + 5.0, y: r.y + 5.0, gesture: .Extend }
         a.act(pick)
         assert a.bulk.nodes.len() == 2 && a.bulk_size() == before
         a.act(.MoveBulk)
@@ -961,10 +961,10 @@ test "Mac file selection reviews individual files and only subtracts successful 
             scene.input_with(mut a, .Up { x: point.0, y: point.1 }, draw, test_action)
         }
         assert a.bulk.pending == 2 && a.jobs.len() == 2
-        let .Trash { path, identity, file, .. } = a.jobs[0] else { assert false; return }
-        assert file && same_entry(path, identity, file)
+        let .Trash { path, identity, target: .File, .. } = a.jobs[0] else { assert false; return }
+        assert same_entry(path, identity, true)
         assert !same_entry(path, identity, false)
-        assert !same_entry(path, EntryId { nanos: identity.nanos + 1, ..identity }, file)
+        assert !same_entry(path, EntryId { nanos: identity.nanos + 1, ..identity }, true)
         assert personal_path(path, home)
         assert !personal_path(path, "$home/other")
         assert run_tool("ln", ["-s", root.clone(), "$home/alias"]) == ""
@@ -973,7 +973,7 @@ test "Mac file selection reviews individual files and only subtracts successful 
         assert !personal_path(path, home)
         assert run_tool("mv", [path.clone(), "$root/old"]) == ""
         assert run_tool("ln", ["-s", "$root/old", path.clone()]) == ""
-        assert !same_entry(path, identity, file)
+        assert !same_entry(path, identity, true)
         a.take(.Trashed { node: first, problem: "" })
         a.take(.Trashed { node: second, problem: "changed" })
         assert !a.busy && a.note.contains("1 failed") && a.bulk.nodes.is_empty()
@@ -997,33 +997,148 @@ test "file cleanup excludes protected paths and drops stale selections" {
         for i in 1..a.disk.nodes.len() {
             let n = i.to_u32()
             if a.disk.below(n) == "/Downloads/file" { file = n }
-            else if a.disk.below(n) != "/package.json" { assert !a.can_select_file(n) }
+            else if a.disk.below(n) != "/package.json" { assert !a.can_select_item(n) }
         }
         assert file != NONE
         assert a.disk.file_ids.get_view(file).is_some()
-        assert a.can_select_file(file)
+        assert a.can_select_item(file)
         assert !a.disk.can_trash(file)
         a.disk.root = "/System/Volumes/Data$root"
-        assert a.can_select_file(file)
+        assert a.can_select_item(file)
         a.home = "$root/another"
-        assert !a.can_select_file(file)
+        assert !a.can_select_item(file)
         a.home = root.clone()
         a.disk.root = root.clone()
         a.filters.trees = true
-        assert !a.can_select_file(file)
+        assert !a.can_select_item(file)
         a.filters.trees = false
         a.picked = .Some(file)
-        a.act(.ToggleFile(file))
+        a.act(.ToggleItem(file))
         a.act(.ReviewBulk)
         a.act(.Search("other"))
         a.act(.MoveBulk)
         assert a.bulk.nodes.is_empty() && a.jobs.is_empty()
         a.act(.ResetFilters)
         a.picked = .Some(file)
-        a.act(.ToggleFile(file))
+        a.act(.ToggleItem(file))
         a.act(.ReviewBulk)
         a.disk.remove(file)
         a.act(.MoveBulk)
         assert a.bulk.nodes.is_empty() && a.jobs.is_empty()
+    }
+}
+
+priv fn map_click(mut sh: ui.Window, mut scene: ui.Scene<Msg>, mut app: App, r: ui.Rect, mods: u32, t_ns: u64) needs { ui.WindowHost } {
+    let a = ((PAD + r.x + 5.0) * 16.0).to_i32()
+    let b = ((TOP_H + r.y + 5.0) * 16.0).to_i32()
+    for kind in [ui.engine.EV_DOWN, ui.engine.EV_UP] {
+        let ev = ui.engine.HostEvent { kind, mods, a, b, t_ns }
+        assert sh.route_event_with(ev, mut scene, mut app, draw, test_action)
+        let _ = scene.step_with(app, mut sh, ui.OutlineText {}, draw)
+    }
+}
+
+test "one click selects a folder and a second rapid click enters it" {
+    provide { ui.WindowHost } {
+        let a = project_folders()
+        let scene = ui.Scene.open<Msg>(2048, a.w, a.h)
+        let sh = ui.Window.headless(.Dark)
+        let _ = scene.step_with(a, mut sh, ui.OutlineText {}, draw)
+        for c in a.cells.clone() {
+            if c.node != 1 { continue }
+            map_click(mut sh, mut scene, mut a, c.at, 0, 1_000_000_000)
+            assert a.picked == Option.Some(c.node) && a.focus == 0
+            map_click(mut sh, mut scene, mut a, c.at, 0, 2_000_000_000)
+            assert a.picked == Option.Some(c.node) && a.focus == 0
+            map_click(mut sh, mut scene, mut a, c.at, 0, 2_100_000_000)
+        }
+        assert a.picked.is_none() && a.focus == 1 && a.jobs.is_empty()
+    }
+}
+
+test "manual folder review uses exact paths, disjoint selections, Delete and explicit confirmation" {
+    if std.os.target_os() != 1 { return }
+    provide { ui.WindowHost, std.sys.Host, std.os.Libc, Folder, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let dir = std.r#test.TempDir.with_prefix("leechpick")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let home = dir.path()
+        let root = "$home/Downloads"
+        put("$root/Archive/A.mov")?
+        put("$root/Archive/B.mov")?
+        put("$root/Other.zip")?
+        let a = App { place: "~/Downloads", home: home.clone(), disk: read_disk(root) }
+        a.resize(900.0, 640.0)
+        assert a.cells.len() == 4
+        let folder = a.cells[0].node
+        let r = a.cells[0].at
+        let f = a.cells[1].at
+        let z = a.cells[3].at
+        assert a.can_select_item(folder) && !a.disk.can_trash(folder)
+        a.act(.Press { x: f.x + 5.0, y: f.y + 5.0, gesture: .Select })
+        a.act(.Press { x: f.x + 5.0, y: f.y + 5.0, gesture: .Open })
+        assert a.picked == Option.Some(a.cells[1].node) && a.focus == 0
+        let scene = ui.Scene.open<Msg>(2048, a.w, a.h)
+        let sh = ui.Window.headless(.Dark)
+        let _ = scene.step_with(a, mut sh, ui.OutlineText {}, draw)
+        map_click(mut sh, mut scene, mut a, r, 1u32 << ui.engine.BUTTON_SHIFT, 1_000_000_000)
+        assert a.menu && a.picked == Option.Some(folder) && a.jobs.is_empty()
+        a.act(.CopyPath)
+        assert a.copy_path == Option.Some("$root/Archive")
+        a.act(.Press { x: f.x + 5.0, y: f.y + 5.0, gesture: .Extend })
+        assert a.bulk.nodes.len() == 1 && a.note != ""
+        map_click(mut sh, mut scene, mut a, z, ui.engine.mac_mod_bits(ui.Mods { cmd: true }), 2_000_000_000)
+        assert a.bulk.nodes.len() == 2 && a.bulk_size() == a.disk.bytes(0)
+        let _ = scene.step_with(a, mut sh, ui.OutlineText {}, draw)
+        scene.input_with(mut a, .Key { key: .Backspace }, draw, test_action)
+        assert a.bulk.review && a.jobs.is_empty()
+        a.act(.Press { x: z.x + 5.0, y: z.y + 5.0, gesture: .Select })
+        assert a.bulk.review && a.bulk.nodes.len() == 2
+        a.act(.Up)
+        a.act(.MoveBulk)
+        assert a.jobs.is_empty()
+        a.act(.ReviewBulk)
+        a.act(.MoveBulk)
+        assert a.jobs.len() == 2
+        let .Trash { path, identity, target: .Folder { bytes, files }, .. } = a.jobs[0] else { assert false; return }
+        assert personal_path(path, home)
+        assert same_entry(path, identity, false)
+        assert files == 2
+        assert same_folder(path, identity, bytes, files)
+        let child = a.cells[1].node
+        a.take(.Trashed { node: folder, problem: "" })
+        a.take(.Trashed { node: a.cells[3].node, problem: "unavailable" })
+        assert a.disk.files == 1 && a.disk.bytes(folder) == 0 && !a.can_select_item(child)
+    }
+}
+
+test "manual cleanup blocks protected trees and detects nested checkout changes before Trash" {
+    if std.os.target_os() != 1 { return }
+    provide { std.sys.Host, std.os.Libc, Folder, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let dir = std.r#test.TempDir.with_prefix("leechguard")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let home = dir.path()
+        for name in ["Downloads/Good/inner/file", "Bad/sub/.git/config", "Hidden/.private", "App/Tool.app/file", "Library/old/file", "Hard/file"] {
+            put("$home/$name")?
+        }
+        assert run_tool("ln", ["$home/Hard/file", "$home/second"]) == ""
+        assert run_tool("ln", ["-s", "$home/Downloads", "$home/BadLink"]) == ""
+        assert !personal_path("$home/BadLink/Good", home)
+        let a = App { place: "~", home: home.clone(), disk: read_disk(home) }
+        let good = NONE
+        for i in 1..a.disk.nodes.len() {
+            let node = i.to_u32()
+            if a.disk.below(node) == "/Downloads/Good" { good = node }
+            if a.disk.parent(node) == 0 { assert !a.can_select_item(node) }
+        }
+        assert good != NONE && a.can_select_item(good)
+        let .Trash { path, identity, target: .Folder { bytes, files }, .. } = a.disk.trash_job(good) else { assert false; return }
+        put("$path/inner/.git/config")?
+        assert same_entry(path, identity, false) && !same_folder(path, identity, bytes, files)
+        a.disk.root = "/System/Volumes/Data/System/Library/AssetsV2/com_apple_MobileAsset_iOSSimulatorRuntime"
+        a.picked = .Some(good)
+        assert selection_hint(a, good).contains("Xcode")
+        a.act(.ReviewBulk)
+        a.act(.MoveBulk)
+        assert !a.bulk.review && a.jobs.is_empty()
     }
 }

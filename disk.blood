@@ -18,6 +18,8 @@ namespace leech
     role: u8 = UNSEEN
     dir: bool = false
     incomplete: bool = false
+    protected: bool = false
+    files: u32 = 0
 }
 
 // What a node is to the bloat rules.
@@ -53,7 +55,8 @@ pub struct Disk {
     owner: std.Map<u32, u32> = std.Map.new()
     /// Folders that arrived before their parent.
     late: Vec<Batch> = []
-    /// Only individual Mac files need this. Do not enlarge every directory node.
+    /// Keep identities outside the compact node array.
+    folder_ids: std.Map<u32, EntryId> = std.Map.new()
     file_ids: std.Map<u32, EntryId> = std.Map.new()
     counted: std.Set<u64> = std.Set.new()
     sums: [Sum; 15] = [Sum {}; 15]
@@ -114,6 +117,11 @@ priv fn Disk.add_folder(mut d: Disk, b: Batch, l: Listed) -> bool {
     }
     if i != 0 { d.judge(l.id, l.identity) }
     let role = d.nodes[i].role
+    d.nodes[i].files = l.files
+    d.nodes[i].protected = d.nodes[i].protected || l.protected || role != PROJECT || (d.nodes[i].marks & GIT) != 0
+    if std.os.target_os() == 1 && i != 0 && !d.nodes[i].protected && l.identity.ino != 0 {
+        d.folder_ids.insert(l.id, l.identity)
+    }
     let inside = role == BLOAT || role == INSIDE
     let sum = l.loose
     for k in l.kids_at.to_u64()..l.kids_end.to_u64() {
@@ -148,6 +156,7 @@ priv fn Disk.judge(mut d: Disk, node: u32, identity: EntryId) {
     let p = d.nodes[i].parent
     let project = d.nodes[p.to_u64()].role == PROJECT
     let name = d.name(node)
+    if std.os.target_os() == 1 && project && protected_folder(std.text.ascii_lower_str(name)) { d.nodes[i].protected = true }
     let grand = if p == 0 { "" } else { d.name(d.nodes[p.to_u64()].parent) }
     if classify(name, d.name(p), grand, d.nodes[i].marks, d.nodes[p.to_u64()].marks, project) is .Some(kind) {
         d.nodes[i].role = BLOAT
@@ -186,8 +195,13 @@ pub fn Disk.finish(mut d: Disk) {
     let n = d.nodes.len()
     for k in 1..n {
         let i = n - k
-        if d.nodes[i].role == BLOAT || d.nodes[i].role == UNSEEN { continue }
+        if d.nodes[i].role == UNSEEN { continue }
         let p = d.nodes[i].parent.to_u64()
+        if d.nodes[i].dir {
+            d.nodes[p].files += d.nodes[i].files
+            if d.nodes[i].protected { d.nodes[p].protected = true }
+        }
+        if d.nodes[i].role == BLOAT { continue }
         // Propagate checkout markers only inside the enclosing cache.
         if (d.nodes[p].role == INSIDE || d.nodes[p].role == BLOAT) && (d.nodes[i].marks & GIT) != 0 {
             d.nodes[p].marks = d.nodes[p].marks | GIT
@@ -306,9 +320,12 @@ fn Disk.covered(d: Disk, node: u32) -> bool {
 /// Takes an item that went to the Trash out of every total.
 pub fn Disk.remove(mut d: Disk, node: u32) {
     let bytes = d.bytes(node)
-    if !d.is_dir(node) && bytes > 0 { d.files = d.files.saturating_sub(1) }
+    if bytes == 0 { return }
+    let files = if d.is_dir(node) { d.nodes[node.to_u64()].files } else { 1u32 }
+    d.files = d.files.saturating_sub(files.to_u64())
     let i = node.to_u64()
     loop {
+        d.nodes[i].files = d.nodes[i].files.saturating_sub(files)
         d.nodes[i].bytes = d.nodes[i].bytes.saturating_sub(bytes)
         if i == 0 { break }
         i = d.nodes[i].parent.to_u64()
