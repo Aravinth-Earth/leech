@@ -80,25 +80,41 @@ try {
     Write-Host "Window ready: $($app.MainWindowTitle)"
     # Invoke the actual header controls. Restrict dialog lookup to this fixture process.
     Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-    $window = [Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle)
-    function Wait-LeechElement($Parent, $Scope, [string]$Name) {
-        $condition = [Windows.Automation.AndCondition]::new(
-            [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ProcessIdProperty, $app.Id),
-            [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $Name))
+    Add-Type -Namespace LeechTest -Name Native -MemberDefinition @'
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        public static extern System.IntPtr GetWindow(System.IntPtr owner, uint command);
+'@
+    $owner = $app.MainWindowHandle
+    $window = [Windows.Automation.AutomationElement]::FromHandle($owner)
+    function Wait-LeechButton([string]$Name) {
+        $condition = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $Name)
         $timer = [Diagnostics.Stopwatch]::StartNew()
         do {
-            $element = $Parent.FindFirst($Scope, $condition)
+            $element = $window.FindFirst('Descendants', $condition)
             if ($element -and $element.Current.IsEnabled) { return $element }
             Start-Sleep -Milliseconds 100
         } while ($timer.Elapsed.TotalSeconds -lt 15 -and !$app.HasExited)
         throw "Missing Leech control: $Name"
     }
     foreach ($name in @('This PC', 'Folder…')) {
-        $button = Wait-LeechElement $window Descendants $name
+        $button = Wait-LeechButton $name
         $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
-        $dialog = Wait-LeechElement ([Windows.Automation.AutomationElement]::RootElement) Children 'Choose a drive or folder to scan'
+        # The modal picker is an owned popup, not necessarily a desktop UIA child.
+        $timer = [Diagnostics.Stopwatch]::StartNew()
+        do {
+            Start-Sleep -Milliseconds 100
+            $popup = [LeechTest.Native]::GetWindow($owner, 6) # GW_ENABLEDPOPUP
+        } while ((!$popup -or $popup -eq $owner) -and $timer.Elapsed.TotalSeconds -lt 15 -and !$app.HasExited)
+        if (!$popup -or $popup -eq $owner) {
+            $labels = $window.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }
+            throw "No picker for $name. Leech controls: $($labels -join ', ')"
+        }
+        $dialog = [Windows.Automation.AutomationElement]::FromHandle($popup)
+        if ($dialog.Current.ProcessId -ne $app.Id -or $dialog.Current.ClassName -ne '#32770') {
+            throw "Unexpected popup: $($dialog.Current.ClassName) $($dialog.Current.Name)"
+        }
         $dialog.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern).Close()
-        $null = Wait-LeechElement $window Descendants 'Home'
+        $null = Wait-LeechButton 'Home'
         Write-Host "Opened and cancelled $name"
     }
     if (!$app.CloseMainWindow() -or !$app.WaitForExit(15000) -or $app.ExitCode -ne 0) {
