@@ -6,7 +6,7 @@ A native disk explorer written with [Blood](https://github.com/anomalyco/blood).
 
 ## Install with Homebrew
 
-On an Apple silicon Mac with macOS 15 or later, install Leech and scan your home folder.
+On an Intel or Apple silicon Mac with macOS 15 or later, install Leech and scan your home folder.
 
 ```sh
 brew install cyriltovena/tap/leech
@@ -102,6 +102,7 @@ Use an Apple silicon Mac with macOS 15 or later, Xcode Command Line Tools 16.3 o
 ```sh
 git clone https://github.com/cyriltovena/leech.git
 cd leech
+export BLOOD_TOOLCHAIN=0.0.23
 blood pkg fetch
 blood build leech.main --release -o leech
 ./leech "$HOME"
@@ -109,17 +110,17 @@ blood build leech.main --release -o leech
 
 ## Build a local macOS app
 
-With the prerequisites above, run these commands from the repository root.
+The package script builds a universal app for Intel and Apple silicon Macs on macOS 15 or later. Run it on Apple silicon.
 
 ```sh
-./scripts/package-macos.sh
+BLOOD_TOOLCHAIN=0.0.23 ./scripts/package-macos.sh
 mkdir -p "$HOME/Applications"
 mv -i dist/Leech.app "$HOME/Applications/"
 ```
 
 For upgrades, quit Leech and replace the previous app in Finder. Press **⌘Space** and type **Leech** to open it. Launching without a folder starts the This Mac scan. To scope a scan, use `open -n "$HOME/Applications/Leech.app" --args "$HOME/Documents"`.
 
-Pass an existing arm64 release executable to the script to skip compilation, for example `./scripts/package-macos.sh ./leech`. The app is ad hoc signed for local use. Public distribution requires separate signing and notarization for normal Gatekeeper acceptance.
+Pass an existing macOS release executable to preserve its architectures and skip compilation, for example `./scripts/package-macos.sh ./leech`. The app is ad hoc signed for local use. Public distribution requires separate signing and notarization for normal Gatekeeper acceptance.
 
 ## Development
 
@@ -132,3 +133,7 @@ blood lint
 Run `./leech "$HOME" --time` to print scan statistics without opening a window. The optional `--render` mode writes raw BGRA frames to standard output. Use sample folders for recordings because paths and file names are visible.
 
 [MIT license](LICENSE)
+
+## Homebrew release
+
+Run `./scripts/release-macos.sh` on Apple silicon with the pinned Blood toolchain. Set `BLOOD_ROOT` to its install directory if needed. Attach the universal archive and its checksum from `dist/` to the matching stable GitHub release. The tap checks for updates twice an hour.
