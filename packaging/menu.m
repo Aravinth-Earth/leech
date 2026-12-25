@@ -15,17 +15,17 @@ static NSString *cache(void) {
 }
 
 static NSString *summaryPath(void) {
-    return [cache() stringByAppendingPathComponent:@"summary.plist"];
+    return [cache() stringByAppendingPathComponent:@"this-mac.plist"];
 }
 
 static NSNumber *capacity(uint64_t *total) {
     struct statfs fs;
-    if (statfs(home().fileSystemRepresentation, &fs) || !fs.f_blocks || !fs.f_bsize) return nil;
+    if (statfs("/", &fs) || !fs.f_blocks || !fs.f_bsize) return nil;
     *total = fs.f_blocks * fs.f_bsize;
     return @(fs.f_bavail * fs.f_bsize);
 }
 
-// Hold the last completed home scan until the user opts in. No filenames on disk.
+// Hold the last completed This Mac scan until the user opts in. No filenames on disk.
 static NSDictionary *lastScan;
 
 uint32_t leech_save_summary(uint64_t cleanup, uint64_t trash, uint32_t partial) {
@@ -166,7 +166,7 @@ static NSColor *rgb(int c) {
     [self.view addSubview:icon];
     NSTextField *name = [self label:@"Leech" frame:NSMakeRect(52, 301, 120, 27) size:22 bold:YES];
     name.font = [NSFont fontWithName:@"Georgia" size:22] ?: name.font;
-    [self label:@"Home volume" frame:NSMakeRect(177, 305, 151, 18) size:12 bold:NO].alignment = NSTextAlignmentRight;
+    [self label:@"This Mac" frame:NSMakeRect(177, 305, 151, 18) size:12 bold:NO].alignment = NSTextAlignmentRight;
     self.freeLabel = [self label:@"" frame:NSMakeRect(18, 245, 310, 45) size:33 bold:YES];
     self.meter = [[LeechMeter alloc] initWithFrame:NSMakeRect(18, 230, 310, 9)];
     [self.view addSubview:self.meter];
@@ -191,7 +191,7 @@ static NSColor *rgb(int c) {
     self.review.layer.cornerRadius = 8;
     self.review.layer.backgroundColor = rgb(0xbf193b).CGColor;
     self.review.contentTintColor = NSColor.whiteColor;
-    self.review.toolTip = @"Open the home folder map for a fresh review. No files move automatically.";
+    self.review.toolTip = @"Review This Mac in Leech. No files move automatically.";
     if ([NSBundle.mainBundle.bundleURL.pathExtension isEqual:@"app"]) {
         self.service = [SMAppService agentServiceWithPlistName:agent];
         self.login = [NSButton checkboxWithTitle:@"Start at login" target:self action:@selector(toggleLogin:)];
@@ -229,11 +229,11 @@ static NSColor *rgb(int c) {
     self.amount.stringValue = data ? sizeText(bytes) : @"—";
     uint64_t trash = [data[@"trash"] unsignedLongLongValue];
     self.trash.stringValue = data && (trash || ![data[@"partial"] boolValue]) ? sizeText(trash) : @"—";
-    self.age.stringValue = data ? [NSString stringWithFormat:@"Home folder · Scanned %@%@", scanAge(date),
-        [data[@"partial"] boolValue] ? @" · Partial" : @""] : @"Scan your home folder for an estimate";
+    self.age.stringValue = data ? [NSString stringWithFormat:@"Scanned %@%@", scanAge(date),
+        [data[@"partial"] boolValue] ? @" · Partial" : @""] : @"Scan This Mac for an estimate";
     self.meter.cleanup = total ? bytes / (double)total : 0;
     self.meter.needsDisplay = YES;
-    self.note.stringValue = self.scanner ? @"Scanning your home folder…" :
+    self.note.stringValue = self.scanner ? @"Scanning This Mac…" :
         available && [data[@"free"] unsignedLongLongValue] >= free + 10000000000ULL ? @"Free space dropped by 10 GB or more. Rescan?" : @"";
     self.scan.title = self.scanner ? @"Cancel scan" : @"Scan now";
     self.review.enabled = !self.scanner;
@@ -278,7 +278,7 @@ static NSColor *rgb(int c) {
         [app activateWithOptions:NSApplicationActivateAllWindows];
         return;
     }
-    self.windowTask = task(home());
+    self.windowTask = task(@"/");
     NSError *error = nil;
     if (![self.windowTask launchAndReturnError:&error]) [NSApp presentError:error];
 }

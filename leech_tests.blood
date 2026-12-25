@@ -1163,11 +1163,34 @@ test "the menu separates Trash from unfiltered cleanup and excludes manual files
     assert cleanup == 0 && trash == 0
 }
 
-test "only a Mac home scan marks the root for menu updates" {
+test "only This Mac can replace the menu estimate" {
+    let mac = Disk.new(real_root("/"), 0)
+    assert mac.menu_scope() == (std.os.target_os() == 1)
+    if std.os.target_os() == 1 { assert mac.root == "/System/Volumes/Data" }
     let a = App { place: "~", home: "/Users/me", disk: Disk.new("/Users/me", 0) }
     a.act(.Rescan)
+    assert !a.disk.menu_scope()
     assert a.disk.home_root == (std.os.target_os() == 1)
-    let b = App { place: "Downloads", home: "/Users/me", disk: Disk.new("/Users/me/Downloads", 0) }
-    b.act(.Rescan)
-    assert !b.disk.home_root
+    assert !Disk.new("/Users/me/Downloads", 0).menu_scope()
+}
+
+test "This Mac totals include caches outside Home and keep Trash separate" {
+    provide { std.sys.Host, std.os.Libc, Folder, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let dir = std.r#test.TempDir.with_prefix("leechmenu")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = dir.path()
+        put("$root/Users/me/.Trash/old")?
+        put("$root/Users/me/Downloads/manual")?
+        put("$root/Users/me/shop/package.json")?
+        put("$root/Users/me/shop/node_modules/cache")?
+        put("$root/Library/Caches/Shared/data")?
+        let d = read_disk(root)
+        let (cleanup, trash) = d.menu_totals()
+        assert cleanup == d.sums[Kind.Node.ix()].bytes + d.sums[Kind.Caches.ix()].bytes
+        assert cleanup >= 2 * FILE && trash >= FILE
+        put("$root/Users/me/shop/node_modules/.git/config")?
+        let fresh = read_disk(root)
+        let (after, kept) = fresh.menu_totals()
+        assert after == d.sums[Kind.Caches.ix()].bytes && kept == trash
+    }
 }

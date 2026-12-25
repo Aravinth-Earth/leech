@@ -10,7 +10,7 @@ pub fn main() -> u8 {
             if args[0] == "--menu-bar" { return Skin.menu_bar().to_u8() }
             if args[0] == "--menu-scan" {
                 if home == "/" || !home.starts_with("/") { return 2 }
-                return time_scan(home, seconds_now(), true)
+                return time_scan(real_root("/"), seconds_now(), true)
             }
         }
         let root = if args.is_empty() { if win { home.clone() } else { "/" } } else { args[0].clone() }
@@ -192,7 +192,6 @@ fn run_tool(program: str, args: Vec<str>) -> str needs { std.sys.Process } {
 /// `leech ROOT --time` prints how long a scan takes, without a window.
 fn time_scan(root: str, now: u32, menu: bool) -> u8 needs { std.tasks.Tasks, std.os.Libc, Folder, std.sys.Stdio, Skin } {
     let d = Disk.new(root, now)
-    d.home_root = menu
     let scan = Scan.new()
     defer (move scan).close()
     let start = std.perf.now_ns()
@@ -225,8 +224,13 @@ fn Disk.menu_totals(d: Disk) -> (u64, u64) {
     (cleanup, trash)
 }
 
+/// Only a full data-volume scan can replace the This Mac estimate.
+fn Disk.menu_scope(d: Disk) -> bool {
+    std.os.target_os() == 1 && d.root == real_root("/")
+}
+
 priv fn save_summary(d: Disk) -> u8 needs { Skin } {
-    if !d.home_root || (d.nodes[0].incomplete && d.nodes[0].first == NONE) { return 1 }
+    if !d.menu_scope() || (d.nodes[0].incomplete && d.nodes[0].first == NONE) { return 1 }
     let (cleanup, trash) = d.menu_totals()
     Skin.save_summary(cleanup, trash, if d.nodes[0].incomplete { 1 } else { 0 }).to_u8()
 }
@@ -299,7 +303,7 @@ fn turn(mut app: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>, scan: Scan, j
         // Merges for at most a third of a frame, so the map stays smooth while the disk pours in.
         if app.reading {
             app.grew(scan.merge_into(mut app.disk, 5_000_000))
-            if std.os.target_os() == 1 && !app.reading && app.disk.home_root { let _ = save_summary(app.disk) }
+            if std.os.target_os() == 1 && !app.reading && app.whole { let _ = save_summary(app.disk) }
             app.took = ((std.perf.now_ns() - started).to_f64() / 1.0e9).to_f32()
         }
         let size = scene.vp()
