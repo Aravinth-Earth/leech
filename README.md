@@ -44,7 +44,13 @@ The Windows preview includes the live flat map, search, filters, worktree inspec
 
 ## Explore your disk
 
-Leech draws the disk as it scans. Larger tiles use more space. Red shows folders worth a closer look, such as build output, package caches and local model downloads. Switch to **3D** to follow a large file through its parent folders. Each layer has its own size scale.
+Leech draws the disk as it scans. Larger tiles use more space. Red shows folders worth a closer look, such as build output, package caches and local model downloads. On the flat map, file extensions set the glass color. Videos use plum, images use rose, audio uses violet, archives and disk images use amber, and documents use taupe. Other files and folders use neutral glass. These colors do not affect cleanup.
+
+On macOS, move the pointer over a file to light up the veins in the glass. The footer shows the file size and the folder a click opens.
+
+![Leech flat map with sample files and three folders to review](docs/treemap.jpg)
+
+Switch to **3D** to follow a large file through its parent folders. Each layer has its own size scale.
 
 ![Leech showing the path from a sample workspace to node_modules](docs/leech.png)
 

@@ -535,6 +535,47 @@ test "a cache cannot hide a worktree inside a cleanup action" {
     assert d.bloat(0) == 2_000_000 && d.item_at(2).is_some()
 }
 
+test "glass colors use the last extension and leave unknown names neutral" {
+    assert file_tint("cut.final.MOV") == file_tint("film.mp4")
+    assert file_tint("film.mp4") != file_tint("film.zip")
+    assert file_tint("photo.JpG") == file_tint("photo.raw")
+    assert file_tint("song.wav") != file_tint("score.pdf")
+    for name in ["README", ".zip", "image.", "archive.zip.part"] {
+        assert file_tint(name) == GLASS
+    }
+}
+
+test "a dry file reflects the pointer without changing its cleanup status" {
+    let a = App { place: "/x", disk: Disk.new("/x", 0) }
+    let b = one(0, NONE, 0)
+    b.add_kid(1, std.bytes.of_str("clip.MOV").view_of(), false, 12000000, 0)
+    b.listed[0].kids_end = 1
+    a.disk.merge(move b)
+    a.resize(1000.0, 700.0)
+    a.grew(false)
+    assert a.cells.len() == 1 && a.cells[0].tint == file_tint("clip.mp4")
+    a.act(.Hover { x: 120.0, y: 430.0 })
+    if std.os.target_os() == 1 {
+        assert a.cells[0].light == 1.0 && a.cells[0].contact < 0.25 && a.cells[0].contact_y > 0.75
+    }
+    a.act(.Leave)
+    for _ in 0..60u64 { let _ = a.advance(1.0 / 60.0) }
+    assert a.cells[0].light == 0.0 && !a.advance(1.0 / 60.0)
+    assert a.found() == 0 && a.cells[0].level == 0.0 && a.jobs.is_empty()
+}
+
+test "zoom opacity does not trigger a scan wave" {
+    let a = with_item(.Node)
+    a.resize(1000.0, 700.0)
+    let c = a.cells[0]
+    c.seen = 0.5
+    let scan = vessel_mark(c, c.at, 1.0, false, false, 2.0)
+    c.seen = 1.0
+    let zoom = vessel_mark(c, c.at, 0.5, false, false, 2.0)
+    assert scan.fill.a == zoom.fill.a
+    assert scan.border_w > 10.0 && zoom.border_w < 10.0
+}
+
 test "the pointer stirs the liquid under it without a click and the waves settle" {
     let a = with_item(.Node)
     a.picked = .None
