@@ -50,6 +50,10 @@ fn update_panel(s: transfusion.Snapshot, busy: bool) -> UpdatePanel {
         p.url = transfusion.release_url(REPO, r.tag) ?? ""
     }
     match s.status {
+        .Cancelled => {
+            p.heading = "Update check cancelled"
+            p.detail = "Choose Check for Updates to try again."
+        }
         .Checking => {
             p.heading = "Checking for updates…"
             p.detail = "Checking GitHub and your installation."
@@ -62,6 +66,7 @@ fn update_panel(s: transfusion.Snapshot, busy: bool) -> UpdatePanel {
                     if s.installation is .Direct { "Sparkle will verify the signed update." }
                     else { "Homebrew will update this copy of Leech." }
                 } else if s.installation is .Homebrew(.Pinned) { "Homebrew has pinned this version." }
+                else if s.installation is .Homebrew(.InspectionFailed) { "Leech could not check Homebrew. Review the release on GitHub." }
                 else if s.installation is .Homebrew(_) { "The Homebrew update is not available yet." }
                 else { "Review the release on GitHub to update manually." }
             p.detail.push(" $hint")
@@ -83,7 +88,12 @@ fn update_panel(s: transfusion.Snapshot, busy: bool) -> UpdatePanel {
             p.heading = "Couldn’t update Leech"
             p.detail = match error {
                 .Configuration | .Unsupported => "This copy of Leech cannot check for updates."
-                .RateLimit => "GitHub reached its request limit. Try again later."
+                .RateLimit => {
+                    if s.retry_after_seconds is .Some(seconds) {
+                        let unit = if seconds == 1 { "second" } else { "seconds" }
+                        "GitHub rate limit reached. Try again after $seconds $unit."
+                    } else { "GitHub reached its request limit. Try again later." }
+                }
                 .Response => "GitHub returned invalid release data."
                 .Http => "GitHub returned HTTP ${s.http_status}. Try again later."
                 .Upgrade | .Provider => "The provider could not complete the update. Check the release and try again."
@@ -111,11 +121,11 @@ struct UpdateFlow {
     busy: bool = true
 }
 
-/// Return true only if Homebrew has arranged a relaunch and needs a normal exit.
-fn UpdateFlow.tick(mut flow: UpdateFlow, now: u64, busy: bool) -> bool needs { Skin, transfusion.Native } {
+/// Pass a Homebrew request to the loop that owns the final quit decision.
+fn UpdateFlow.tick(mut flow: UpdateFlow, now: u64, busy: bool) -> Option<transfusion.QuitRequest> needs { Skin, transfusion.Native } {
     let command = Skin.update_command()
     let changed = busy != flow.busy && (flow.status is .Available || flow.status is .RestartRequired)
-    if command == 0 && !changed && now < flow.next_ns { return false }
+    if command == 0 && !changed && now < flow.next_ns { return .None }
     flow.busy = busy
     let policy = transfusion.Policy { automatic: Skin.auto_updates(), busy }
     if command == CANCEL && flow.status is .Checking { let _ = flow.updater.cancel() }
@@ -123,29 +133,32 @@ fn UpdateFlow.tick(mut flow: UpdateFlow, now: u64, busy: bool) -> bool needs { S
         flow.status is .RestartRequired || flow.status is .Restarting) {
         if !flow.updater.check() {
             Skin.show_update("Couldn’t start the update check", "Try again later.", "", "", 0, false)
-            return false
+            return .None
         }
     }
     let snapshot = flow.updater.poll(policy)
     if command == INSTALL && !busy && installable(snapshot) {
         if !flow.updater.install(busy) {
             Skin.show_update("Couldn’t start the update", "Check for updates again.", "", "", 0, false)
-            return false
+            return .None
         }
         snapshot = flow.updater.poll(policy)
     }
-    if command == RESTART && !busy && snapshot.status is .RestartRequired {
-        if flow.updater.restart(busy) { return true }
-        // Sparkle owns its quit event. A false return never authorizes an exit.
-        snapshot = flow.updater.poll(policy)
+    if command == RESTART && snapshot.status is .RestartRequired {
+        match flow.updater.restart(busy) {
+            .Homebrew(request) => return .Some(request)
+            // Sparkle sends its own quit event. Keep the loop alive until then.
+            .Sparkle | .Failed(_) | .NotReady => { snapshot = flow.updater.poll(policy) }
+            .Vetoed => {}
+        }
     }
     flow.status = snapshot.status
     flow.next_ns = if flow.status is .Checking || flow.status is .Installing || flow.status is .Restarting {
         now + 250_000_000
     } else if policy.automatic { now + 60_000_000_000 } else { std.u64.MAX }
-    if !(flow.status is .Idle || flow.status is .Cancelled) {
+    if !(flow.status is .Idle) {
         let p = update_panel(snapshot, busy)
         Skin.show_update(p.heading, p.detail, p.notes, p.url, p.command, p.can_opt_in)
     }
-    false
+    .None
 }

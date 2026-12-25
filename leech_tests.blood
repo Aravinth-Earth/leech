@@ -1296,7 +1296,7 @@ test "updates start idle and reject installation or restart without a verified r
         assert failed.status is .Failed(.Configuration)
         let panel = update_panel(failed, false)
         assert panel.command == 0 && !panel.can_opt_in && panel.url.is_empty()
-        assert !updater.install(false) && !updater.restart(false)
+        assert !updater.install(false) && updater.restart(false) is .Failed(.Configuration)
     }
 }
 
@@ -1309,7 +1309,7 @@ test "update checks can retry and keep unsupported, pinned and unavailable copie
         config.current = "1.0.0"
         let json = r#"{"tag_name":"v2.0.0","body":"<b>Notes</b>","draft":false,"prerelease":false}"#
         let idle = transfusion.Policy { busy: false }
-        let sources: Vec<transfusion.Installation> = [.Unknown, .Homebrew(.Pinned), .Homebrew(.Unavailable)]
+        let sources: Vec<transfusion.Installation> = [.Unknown, .Homebrew(.Pinned), .Homebrew(.Unavailable), .Homebrew(.InspectionFailed)]
         for source in sources {
             let u = transfusion.Updater.fixture(config, transfusion.Fixture { body: json.clone(), installation: source })
             assert u.check() && u.cancel() && u.poll(idle).status is .Cancelled
@@ -1318,16 +1318,40 @@ test "update checks can retry and keep unsupported, pinned and unavailable copie
             let panel = update_panel(next, false)
             assert next.status is .Available && panel.notes == "<b>Notes</b>" && panel.command == 0
             assert panel.url == "https://github.com/cyriltovena/leech/releases/tag/v2.0.0"
-            assert !u.install(false) && !u.restart(false)
+            if source is .Homebrew(.InspectionFailed) {
+                assert panel.detail.contains("could not check Homebrew") && !panel.can_opt_in
+            }
+            assert !u.install(false) && u.restart(false) is .NotReady
         }
         let bad = transfusion.Updater.fixture(config, transfusion.Fixture { body: "{" })
         assert bad.check()
         let invalid = update_panel(bad.poll(idle), false)
         assert invalid.detail.contains("invalid") && invalid.notes.is_empty() && invalid.url.is_empty()
-        let limited = transfusion.Updater.fixture(config, transfusion.Fixture { body: json, http_status: 429 })
+        let limited = transfusion.Updater.fixture(config, transfusion.Fixture { body: "", http_status: 429, retry_after_seconds: 300 })
         assert limited.check()
         let error = update_panel(limited.poll(idle), false)
-        assert error.detail.contains("limit") && error.notes.is_empty() && error.url.is_empty()
+        assert error.detail.contains("300 seconds") && error.notes.is_empty() && error.url.is_empty()
+    }
+}
+
+test "update opt-out cancels a pending automatic check but preserves manual checks and installs" {
+    if std.os.target() != .MacOs { return }
+    provide { transfusion.Native } {
+        let u = transfusion.Updater.fixture(update_config(), transfusion.Fixture {
+            body: r#"{"tag_name":"v2.0.0","draft":false,"prerelease":false}"#,
+            installation: .Homebrew(.Ready)
+        })
+        let automatic = transfusion.Policy { automatic: true, busy: false }
+        let manual = transfusion.Policy { busy: false }
+        assert u.poll(automatic).status is .Checking
+        let cancelled = u.poll(manual)
+        assert cancelled.status is .Cancelled && cancelled.release.is_none() && !u.install(false)
+        assert update_panel(cancelled, false).heading.contains("cancelled")
+        assert u.check() && u.poll(manual).status is .Available
+        assert u.install(false) && u.poll(manual).status is .Installing
+        assert u.poll(manual).status is .RestartRequired
+        let .Homebrew(request) = u.restart(false) else { assert false; return }
+        assert request.finish(true)
     }
 }
 
@@ -1349,8 +1373,15 @@ test "updates defer automatic install, respect opt-out and require an idle resta
         assert brew.poll(idle).status is .Available
         assert brew.install(false) && !brew.cancel()
         assert brew.poll(manual).progress is .Some(50)
-        assert brew.poll(manual).status is .RestartRequired && !brew.restart(true)
-        assert brew.restart(false) && !brew.restart(false)
+        assert brew.poll(manual).status is .RestartRequired && brew.restart(true) is .Vetoed
+        let .Homebrew(cancelled) = brew.restart(false) else { assert false; return }
+        assert brew.restart(false) is .NotReady && !cancelled.finish(false)
+        assert brew.poll(manual).status is .RestartRequired
+        let .Homebrew(interrupted) = brew.restart(false) else { assert false; return }
+        assert brew.poll(busy).status is .RestartRequired
+        let .Homebrew(fresh) = brew.restart(false) else { assert false; return }
+        assert !cancelled.finish(true) && !interrupted.finish(true)
+        assert fresh.finish(true) && !fresh.finish(true)
         assert brew.poll(manual).status is .Restarting
 
         fixture.installation = .Direct
@@ -1358,9 +1389,9 @@ test "updates defer automatic install, respect opt-out and require an idle resta
         assert direct.poll(busy).status is .Checking
         assert direct.poll(busy).action is .Defer
         assert direct.poll(idle).status is .Installing
-        assert direct.poll(idle).progress is .Some(50)
-        assert direct.poll(idle).status is .RestartRequired && !direct.restart(true)
-        assert !direct.restart(false) && direct.poll(idle).status is .Restarting
+        assert direct.poll(manual).progress is .Some(50)
+        assert direct.poll(manual).status is .RestartRequired && direct.restart(true) is .Vetoed
+        assert direct.restart(false) is .Sparkle && direct.poll(idle).status is .Restarting
     }
 }
 
@@ -1378,10 +1409,12 @@ test "update failures never authorize quit" {
             assert u.poll(idle).progress is .Some(50)
             let result = u.poll(idle)
             if outcome is .RestartFailure {
-                assert result.status is .RestartRequired && !u.restart(false)
+                assert result.status is .RestartRequired
+                let .Homebrew(request) = u.restart(false) else { assert false; return }
+                assert !request.finish(true)
                 result = u.poll(idle)
             }
-            assert result.status is .Failed(_) && !u.restart(false)
+            assert result.status is .Failed(_) && u.restart(false) is .Failed(_)
             let panel = update_panel(result, false)
             assert panel.command == 0 && !panel.url.is_empty()
         }

@@ -262,14 +262,28 @@ fn session(mut app: App, mut updates: UpdateFlow, mut sh: ui.Window, mut scene: 
     app.jobs = []
     scope {
         let reader = fork { scan.run(root) }
-        again = turn(mut app, mut updates, mut sh, mut scene, scan, jobs, results)
+        loop {
+            match turn(mut app, mut updates, mut sh, mut scene, scan, jobs, results) {
+                .Rescan => { again = true; break }
+                .Close => break
+                .Restart(request) => {
+                    // This is the last veto before unconditional teardown. A rejected
+                    // request expires here and only a new button press can retry.
+                    if request.finish(app.can_restart_for_update()) { break }
+                    updates.next_ns = 0
+                }
+            }
+        }
         scan.cancel()
         reader.join_ok()
     }
     again
 }
 
-fn turn(mut app: App, mut updates: UpdateFlow, mut sh: ui.Window, mut scene: ui.Scene<Msg>, scan: Scan, jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) -> bool needs { std.sys.Fs, ui.WindowHost, transfusion.Native, Skin } {
+@derive(Copy)
+enum TurnExit { Rescan, Close, Restart(transfusion.QuitRequest) }
+
+fn turn(mut app: App, mut updates: UpdateFlow, mut sh: ui.Window, mut scene: ui.Scene<Msg>, scan: Scan, jobs: std.sync.Channel<Job>, results: std.sync.Channel<Done>) -> TurnExit needs { std.sys.Fs, ui.WindowHost, transfusion.Native, Skin } {
     let ev: buf<ui.engine.HostEvent> = std.buf.filled<ui.engine.HostEvent>(32, ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 })
     let started = std.perf.now_ns()
     let last = started
@@ -279,7 +293,7 @@ fn turn(mut app: App, mut updates: UpdateFlow, mut sh: ui.Window, mut scene: ui.
         let restarting = updates.status is .Restarting
         let open = sh.poll_inputs_with(if moving { 1 } else { 60 }, mut into, mut scene, mut app, ui.OutlineText {}, draw) { mut a, move msg, move cmds => if !restarting { a.act(msg) }; move cmds }
         // Sparkle asks AppKit to quit after approval. Recheck work at delivery.
-        if !open && (!restarting || app.can_restart_for_update()) { return false }
+        if !open && (!restarting || app.can_restart_for_update()) { return .Close }
         if std.os.target_os() == 1 && std.mem.replace(mut app.menu, false) {
             let node = app.picked ?? NONE
             let kind: u32 = if node == NONE { 0 } else if app.disk.is_dir(node) { 2 } else { 1 }
@@ -297,7 +311,7 @@ fn turn(mut app: App, mut updates: UpdateFlow, mut sh: ui.Window, mut scene: ui.
         }
         let again = false
         for j in std.mem.replace(mut app.jobs, []) { if j is .Scan { again = true } else { let _ = jobs.try_send(j.clone()) } }
-        if again { return true }
+        if again { return .Rescan }
         while results.try_recv() is .Ok(done) {
             if std.os.target_os() == 1 && done is .Trashed { problem, .. } && problem == "" { Skin.clear_summary() }
             app.take(move done)
@@ -312,7 +326,9 @@ fn turn(mut app: App, mut updates: UpdateFlow, mut sh: ui.Window, mut scene: ui.
         let size = scene.vp()
         app.resize(size.w, size.h)
         let now = std.perf.now_ns()
-        if std.os.target_os() == 1 && updates.tick(now, !app.can_restart_for_update()) { return false }
+        if std.os.target_os() == 1 {
+            if updates.tick(now, !app.can_restart_for_update()) is .Some(request) { return .Restart(request) }
+        }
         let dt = std.num.min((now - last).to_f64() / 1.0e9, 0.05).to_f32()
         last = now
         moving = app.advance(dt)
