@@ -563,7 +563,7 @@ pub fn App.act(mut a: App, msg: Msg) {
 }
 
 fn App.navigate(mut a: App, msg: Msg) {
-    if !std.os.linux() { return }
+    if !std.os.linux() && std.os.target_os() != 2 { return }
     if msg is .DismissNavigation { a.nav_note = ""; return }
     if msg is .Volumes && a.volumes.is_some() { a.volumes = .None; return }
     if a.navigating || (a.busy && !a.reading) { return }
@@ -573,10 +573,13 @@ fn App.navigate(mut a: App, msg: Msg) {
             a.jobs.push(.Browse { path: if path.contains("�") { a.disk.root.clone() } else { move path } })
         }
         .Home => {
-            if !a.home.starts_with("/") { a.nav_note = "Your home folder is not set."; return }
+            if a.home.is_empty() || (std.os.linux() && !a.home.starts_with("/")) { a.nav_note = "Your home folder is not set."; return }
             a.jobs.push(.Navigate { path: a.home.clone(), mount: .None })
         }
-        .Volumes => a.jobs.push(.ListVolumes)
+        .Volumes => {
+            if std.os.target_os() == 2 { a.jobs.push(.Browse { path: "" }) }
+            else { a.jobs.push(.ListVolumes) }
+        }
         .MountAt(index) => {
             let .Some(mounts) = a.volumes else { return }
             if index >= mounts.len() { return }

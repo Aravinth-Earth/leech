@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 $ir = (Resolve-Path ir-win).Path
 # Blood's bootstrap script only links the standard library. Add pkg/ui's Win32 libraries.
 $script = Get-Content "$ir/bootstrap.ps1" -Raw
-$libs = 'd3d12 dxgi dwrite dcomp dwmapi imm32 ole32 oleaut32 dxguid user32 gdi32'
+$libs = 'd3d12 dxgi dwrite dcomp dwmapi imm32 ole32 oleaut32 shell32 uuid dxguid user32 gdi32'
 $extra = ($libs.Split(' ') | ForEach-Object { "'-l$_'" }) -join ' '
 $marker = 'blood0.res @sysLibs'
 if (!$script.Contains($marker)) { throw 'Unknown Blood link command' }
@@ -78,6 +78,29 @@ try {
     $app.Refresh()
     if (!$app.MainWindowHandle -or !$app.Responding) { throw 'Missing or unresponsive window' }
     Write-Host "Window ready: $($app.MainWindowTitle)"
+    # Invoke the actual header controls. Restrict dialog lookup to this fixture process.
+    Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+    $window = [Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle)
+    function Wait-LeechElement($Parent, $Scope, [string]$Name) {
+        $condition = [Windows.Automation.AndCondition]::new(
+            [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ProcessIdProperty, $app.Id),
+            [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $Name))
+        $timer = [Diagnostics.Stopwatch]::StartNew()
+        do {
+            $element = $Parent.FindFirst($Scope, $condition)
+            if ($element -and $element.Current.IsEnabled) { return $element }
+            Start-Sleep -Milliseconds 100
+        } while ($timer.Elapsed.TotalSeconds -lt 15 -and !$app.HasExited)
+        throw "Missing Leech control: $Name"
+    }
+    foreach ($name in @('This PC', 'Folder…')) {
+        $button = Wait-LeechElement $window Descendants $name
+        $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+        $dialog = Wait-LeechElement ([Windows.Automation.AutomationElement]::RootElement) Children 'Choose a drive or folder to scan'
+        $dialog.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern).Close()
+        $null = Wait-LeechElement $window Descendants 'Home'
+        Write-Host "Opened and cancelled $name"
+    }
     if (!$app.CloseMainWindow() -or !$app.WaitForExit(15000) -or $app.ExitCode -ne 0) {
         throw 'The window did not close normally'
     }

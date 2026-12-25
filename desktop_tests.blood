@@ -104,3 +104,32 @@ test "Linux header routes Home, the folder shortcut, and mounted volume selectio
     scene.input_with(mut a, .Up { x: 850.0, y: 60.0 }, draw, test_action)
     assert a.jobs.len() == 1 && a.jobs[0] is .Navigate { path, mount } && path == "/mnt/disk" && mount == .Some(57)
 }
+
+test "Windows picker preserves the current map until a valid selection is ready" {
+    let a = App { disk: Disk.new("C:/Users/me", 12), place: "~", home: "C:/Users/me", navigating: true, reading: true, busy: true }
+    let jobs: std.sync.Channel<Job> = std.sync.Channel.unbounded()
+    defer (move jobs).release()
+    a.filters.query = "keep"
+    let path = win_wide("D:/Mes vidéos")
+    a.windows_choice(0, path.view_of(), jobs)
+    assert !a.navigating && a.nav_note == "" && a.filters.query == "keep"
+    a.navigating = true
+    let invalid: Vec<u16> = [0xD800]
+    a.windows_choice(1, invalid.view_of(), jobs)
+    assert !a.navigating && a.nav_note != "" && a.disk.root == a.home
+    a.navigating = true
+    a.windows_choice((path.len() - 1).to_i32(), path.view_of(), jobs)
+    assert jobs.try_recv() is .Ok(.Navigate { path: "D:/Mes vidéos", mount: .None })
+    a.take(.Navigated(.Unavailable("disconnected")))
+    assert a.disk.root == a.home && a.filters.query == "keep" && a.jobs.is_empty()
+    let drive = win_wide("D:/")
+    a.navigating = true
+    a.windows_choice(3, drive.view_of(), jobs)
+    assert jobs.try_recv() is .Ok(.Navigate { path: "D:/", mount: .None })
+    assert drive_root("D:/") && !drive_root("D:/Photos")
+    a.take(.Navigated(.Ready { path: "D:/", space: Space { total: 1000, free: 500 }, whole: true, now: 20 }))
+    assert a.whole && a.space.free == 500 && a.place == "D:/" && a.disk.root == "D:/"
+    assert a.filters.query == "" && a.reading && a.jobs.len() == 1 && a.jobs[0] is .Scan
+    a.disk.merge(one(0, 1, 0))
+    assert path_text(a, 1) == a.disk.path(1)
+}

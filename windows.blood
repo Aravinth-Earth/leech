@@ -136,3 +136,49 @@ fn windows_drop(mut v: ui.View<Msg>, x: f32, y: f32, size: f32, level: f32) {
         let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x + (0.5 - radius) * size, y + i.to_f32(), 2.0 * radius * size, 1.0), fill: ink(color, 1.0) })
     }
 }
+
+fn drive_root(path: str) -> bool { path.len() == 3 && path.ends_with(":/") }
+
+fn windows_start(home: str) -> str needs { Folder, std.sys.Env } {
+    if windows_readable(home) { return home.clone() }
+    let drive = std.sys.Env.var("SystemDrive") ?? "C:"
+    "$drive/"
+}
+
+fn windows_readable(path: str) -> bool needs { Folder } {
+    if std.os.target_os() != 2 || path.is_empty() { return false }
+    let wide = win_wide(path)
+    let attrs = Folder.attributes(wide.view_of())
+    if win_skip(attrs) || (attrs & 16) == 0 { return false }
+    // FILE_LIST_DIRECTORY, share all, OPEN_EXISTING, BACKUP_SEMANTICS | OPEN_REPARSE_POINT.
+    let handle = Folder.open_dir(wide.view_of(), 1, 7, 0, 3, 0x0220_0000, 0)
+    if handle == 0xFFFF_FFFF_FFFF_FFFF { return false }
+    let _ = Folder.close_dir(handle)
+    true
+}
+
+fn windows_location(path: str) -> Navigation needs { Folder, Volume, std.sys.Clock } {
+    if !windows_readable(path) { return .Unavailable("Choose a readable folder or a connected drive.") }
+    .Ready { path: path.clone(), whole: drive_root(path), space: space_of(path), now: seconds_now() }
+}
+
+fn App.pick_windows(mut a: App, start: str, jobs: std.sync.Channel<Job>) needs { Skin } {
+    if std.os.target_os() != 2 { return }
+    let initial = win_wide(start)
+    let buffer = std.buf.filled<u16>(32768, 0)
+    let out: [u16] = buffer.slice_mut(0, 32768)
+    let count = Skin.pick_folder(initial.view_of(), mut out, 32768)
+    a.windows_choice(count, out, jobs)
+}
+
+fn App.windows_choice(mut a: App, count: i32, out: [u16], jobs: std.sync.Channel<Job>) {
+    if count == 0 { a.take(.Navigated(.Cancelled)); return }
+    if count < 0 || count.to_u64() > out.len {
+        a.take(.Navigated(.Unavailable("Could not open the folder picker.")))
+        return
+    }
+    try {
+        let path = std.utf16.utf16_to_utf8_strict(out[0..count.to_u64()])?
+        let _ = jobs.try_send(.Navigate { path: std.text.replace(path, "\\", "/"), mount: .None })
+    } catch { std.Malformed { .. } => a.take(.Navigated(.Unavailable("Choose a folder with a valid Unicode path."))) }
+}
