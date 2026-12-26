@@ -58,7 +58,6 @@ function Initialize-BuildToolchain {
     $programFilesX86 = ${env:ProgramFiles(x86)}
     $llvmDirs = @(
         (Join-Path $programFiles 'LLVM\bin'),
-        $programFiles,
         (Join-Path $programFilesX86 'LLVM\bin'),
         (Join-Path $env:USERPROFILE 'scoop\apps\llvm\current\bin'),
         (Join-Path $env:USERPROFILE 'scoop\apps\clang\current\bin')
@@ -77,11 +76,10 @@ function Initialize-BuildToolchain {
             $llvmDirs += (Join-Path $vsPath 'VC\Tools\Llvm\x64\bin')
             $llvmDirs += (Join-Path $vsPath 'VC\Tools\Llvm\bin')
         }
-    } else {
+    } elseif ($env:VCINSTALLDIR) {
         $llvmDirs += (Join-Path $env:VCINSTALLDIR 'Tools\Llvm\x64\bin')
         $llvmDirs += (Join-Path $env:VCINSTALLDIR 'Tools\Llvm\bin')
     }
-    foreach ($dir in $llvmDirs) { [void](Add-PathIfExists $dir) }
 
     $clang = Find-Executable 'clang.exe' $llvmDirs
     $lld = Find-Executable 'lld-link.exe' $llvmDirs
@@ -91,11 +89,23 @@ function Initialize-BuildToolchain {
         if (-not $lld) { $missing += 'lld-link.exe' }
         throw "Windows build prerequisites are missing: $($missing -join ', '). Install LLVM (winget install LLVM.LLVM) and Visual Studio Build Tools with the C++ desktop workload and Windows SDK, then open a new terminal and rerun."
     }
+    # Put the chosen LLVM directory first on PATH so Blood and its bootstrap use the same tools.
+    foreach ($binDir in @((Split-Path $clang), (Split-Path $lld)) | Select-Object -Unique) {
+        [void](Add-PathIfExists $binDir)
+    }
     if (-not $env:VCINSTALLDIR) {
         Write-Warning 'Visual Studio C++ tools were not found. If linking fails, install the Visual Studio Build Tools C++ workload and Windows SDK.'
     }
     Write-Host "Using Clang: $clang"
     Write-Host "Using lld-link: $lld"
+    $machine = & $clang -dumpmachine 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "clang.exe could not start: $machine" }
+    if ("$machine".Trim() -ne 'x86_64-pc-windows-msvc') {
+        throw "clang.exe targets '$($machine.Trim())', expected x86_64-pc-windows-msvc"
+    }
+    $lldVersion = & $lld --version 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "lld-link.exe could not start: $lldVersion" }
+    $env:BLOOD_CC = $clang
 }
 
 function Get-BloodCompiler {
