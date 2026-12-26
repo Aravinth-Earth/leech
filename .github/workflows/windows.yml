@@ -7,6 +7,8 @@ on:
       - package.lock
       - tools/windows.ps1
       - tools/build-windows.ps1
+      - packaging/install-windows.ps1
+      - scripts/package-windows.ps1
       - packaging/folder_windows.c
       - packaging/material_windows.c
       - tools/blood-ui-windows-materials.patch
@@ -28,6 +30,9 @@ jobs:
       - name: Build and test Leech natively on Windows x64
         shell: pwsh
         run: ./tools/build-windows.ps1
+      - name: Package Windows release zip
+        shell: pwsh
+        run: ./scripts/package-windows.ps1
       - uses: actions/upload-artifact@v7.0.2
         if: github.event_name != 'pull_request'
         with:

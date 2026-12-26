@@ -139,6 +139,21 @@ winget install Microsoft.PowerShell
 pwsh -File tools/build-windows.ps1
 ```
 
+The build also runs locally. To install it for the current user (Start Menu entry so Windows
+Search finds Leech, optional Desktop shortcut, user PATH update):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File packaging\install-windows.ps1
+# optional: -DesktopShortcut, or install from a packaged zip:
+# powershell -ExecutionPolicy Bypass -File packaging\install-windows.ps1 -Source dist\leech-0.1.10-windows-x64.zip
+```
+
+To create the distributable zip and `SHA256SUMS.txt` in `dist\`:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\package-windows.ps1
+```
+
 The script builds the app and tests a scan and two Direct3D frames, one of them in 3D. The
 [Windows workflow](.github/workflows/windows.yml) runs the same native path on `windows-2025`.
 
