@@ -1,0 +1,17 @@
+Custom Windows application icon for Leech.
+Based on Blood UI f3fc22cb0beab5bef698feaf274a7d472deb61af (v0.0.23).
+MIT; see tools/blood-ui.LICENSE for the Blood UI copyright and permission notice.
+tools/windows.ps1 applies it after the Windows materials patch and links leech.res.
+
+diff --git a/win/shell_win.c b/win/shell_win.c
+--- a/win/shell_win.c
++++ b/win/shell_win.c
+@@ -236,4 +236,8 @@
+     wc.hCursor = NULL; // Managed per-window in WM_SETCURSOR
+     wc.hbrBackground = NULL; // Avoid white GDI flash before first D3D12 frame
++    wc.hIcon = (HICON)LoadImageW(hinst, (LPCWSTR)MAKEINTRESOURCEW(1), IMAGE_ICON, 0, 0,
++                                 LR_DEFAULTSIZE | LR_SHARED);
++    wc.hIconSm = (HICON)LoadImageW(hinst, (LPCWSTR)MAKEINTRESOURCEW(1), IMAGE_ICON,
++                                   GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_SHARED);
+     wc.lpszClassName = g_wndclass_name;
+     bool ok = false;

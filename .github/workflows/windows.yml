@@ -8,7 +8,10 @@ on:
       - tools/windows.ps1
       - packaging/folder_windows.c
       - packaging/material_windows.c
+      - packaging/Leech.ico
+      - packaging/Leech.rc
       - tools/blood-ui-windows-materials.patch
+      - tools/blood-ui-windows-icon.patch
       - .github/workflows/windows.yml
   pull_request:
     paths: *windows_paths
