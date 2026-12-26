@@ -124,16 +124,28 @@ Worktrees are for inspection only. Run Git checks only on repositories you trust
 
 ## Build for Windows
 
-Use Blood 0.0.23 on Linux or macOS to generate the Windows build files.
+Build natively on 64-bit Windows 10/11 (x64) with PowerShell 7, LLVM (`clang.exe` and
+`lld-link.exe`) and Visual Studio Build Tools with the C++ desktop workload and Windows 10/11
+SDK. No WSL or Linux host is needed: `tools/build-windows.ps1` downloads the pinned Blood
+0.0.23 Windows compiler into `.tools/`, verifies its SHA-256, emits the Windows IR, applies the
+custom Direct3D shader patch, links `dist/Leech.exe` and runs the Windows smoke tests.
 
-```sh
-blood pkg fetch
-blood build leech.main --release --emit-ir --target x86_64-pc-windows-msvc -o ir-win
+```powershell
+# One-time prerequisites, if not already installed (open a new terminal afterwards).
+winget install LLVM.LLVM
+winget install Microsoft.VisualStudio.2022.BuildTools --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+winget install Microsoft.PowerShell
+
+pwsh -File tools/build-windows.ps1
 ```
 
-Copy the Blood distribution license and notices into that directory as shown in the [Windows workflow](.github/workflows/windows.yml). Transfer the directory and checkout to Windows. Run `./tools/windows.ps1` in PowerShell 7 with Clang, LLD and the Visual Studio C++ tools. The script builds the app and tests a scan and two Direct3D frames, one of them in 3D.
+The script builds the app and tests a scan and two Direct3D frames, one of them in 3D. The
+[Windows workflow](.github/workflows/windows.yml) runs the same native path on `windows-2025`.
 
-The pinned Blood UI has no custom Direct3D shaders. The script applies `tools/blood-ui-windows-materials.patch` to the copy of the UI sources in `ir-win` before it compiles them. The patch is specific to the pinned revision, so review it when you upgrade Blood. A plain `blood build` on Windows skips the patch and draws flat tiles.
+The pinned Blood UI has no custom Direct3D shaders. The script applies
+`tools/blood-ui-windows-materials.patch` to the staged UI sources in `ir-win` before it compiles
+them. The patch is specific to the pinned revision, so review it when you upgrade Blood. A plain
+`blood build` on Windows skips the patch and draws flat tiles.
 
 ## Build for macOS
 

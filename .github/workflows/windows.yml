@@ -6,6 +6,7 @@ on:
       - '*.blood'
       - package.lock
       - tools/windows.ps1
+      - tools/build-windows.ps1
       - packaging/folder_windows.c
       - packaging/material_windows.c
       - tools/blood-ui-windows-materials.patch
@@ -17,47 +18,16 @@ permissions:
   contents: read
 
 jobs:
-  compile:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-      - name: Compile Leech with Blood for Windows
-        run: |
-          set -eu
-          compiler="$RUNNER_TEMP/blood"
-          mkdir "$compiler"
-          curl -fsSL --retry 3 https://github.com/anomalyco/blood/releases/download/v0.0.23/blood-0.0.23-linux-x86_64.tar.gz -o "$compiler/dist.tgz"
-          echo "22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a  $compiler/dist.tgz" | sha256sum -c -
-          tar xzf "$compiler/dist.tgz" -C "$compiler"
-          export BLOOD_STD_STORE="$compiler/std-store"
-          "$compiler/blood" pkg fetch
-          git diff --exit-code -- package.lock
-          "$compiler/blood" build leech.main --release --emit-ir --target x86_64-pc-windows-msvc -o ir-win
-          cp "$compiler"/{LICENSE,THIRD-PARTY-NOTICES.md,UNICODE-LICENSE.txt} ir-win/
-      - uses: actions/upload-artifact@v7.0.2
-        with:
-          name: windows-ir
-          path: ir-win/
-          retention-days: 1
-
   windows:
-    needs: compile
     runs-on: windows-2025
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v8.0.2
-        with:
-          name: windows-ir
-          path: ir-win
-      - name: Link and test Leech on Windows x64
+      - name: Build and test Leech natively on Windows x64
         shell: pwsh
-        run: ./tools/windows.ps1
+        run: ./tools/build-windows.ps1
       - uses: actions/upload-artifact@v7.0.2
         if: github.event_name != 'pull_request'
         with:
