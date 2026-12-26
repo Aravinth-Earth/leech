@@ -828,7 +828,11 @@ priv fn cutaway(a: App, mut v: ui.View<Msg>, full: ui.Rect) {
         let anchor: Option<ui.Rect> = if (a.flow.large || a.flow.overview) && node == NONE { .None } else { trace_rect(a.disk, layer, node, a.flow.detail) }
         if anchor is .Some(r) { points.push(m.point(r, full)) }
         let red = layer.branch
-        let strength = std.num.clamp(k * 4.0 - i.to_f32() * 0.4, 0.0, 1.0)
+        // Stagger the planes in as the cutaway unfolds; every plane is fully shown at full spread,
+        // however many levels (from the scanned root down) the stack holds.
+        let count = a.flow.layers.len().to_f32()
+        let fade: f32 = if count > 1.0 { 3.0 / (count - 1.0) } else { 0.0 }
+        let strength = std.num.clamp(k * 4.0 - i.to_f32() * fade, 0.0, 1.0)
         if strength <= 0.0 { continue }
         for c in layer.tiles {
             if c.depth > 0 && !a.flow.detail { continue }
@@ -872,9 +876,15 @@ priv fn cutaway(a: App, mut v: ui.View<Msg>, full: ui.Rect) {
         let layer: view Layer = a.flow.layers[i]
         let y = m.at.y + m.at.h * 0.5 - 30.0
         let name = if layer.root == 0 && a.whole && std.os.target_os() == 1 { "This Mac" } else { a.disk.name(layer.root) }
-        flow_text(mut v, "LEVEL 0${i + 1}", 4.0, y, name_width, 10.5, 0xff7782)
-        flow_text(mut v, name, 4.0, y + 18.0, name_width, 14.0, BONE)
-        flow_text(mut v, size_text(if a.matches_only { a.disk.bloat(layer.root) } else { a.disk.bytes(layer.root) }), 4.0, y + 39.0, name_width, 12.0, 0xcaa7ac)
+        let tag = if i < 9 { "LEVEL 0${i + 1}" } else { "LEVEL ${i + 1}" }
+        if m.at.h >= 74.0 {
+            flow_text(mut v, tag, 4.0, y, name_width, 10.5, 0xff7782)
+            flow_text(mut v, name, 4.0, y + 18.0, name_width, 14.0, BONE)
+            flow_text(mut v, size_text(if a.matches_only { a.disk.bloat(layer.root) } else { a.disk.bytes(layer.root) }), 4.0, y + 39.0, name_width, 12.0, 0xcaa7ac)
+        } else {
+            // Deep paths stack many thin planes: one compact line beside each.
+            flow_text(mut v, "$tag  $name", 4.0, m.at.y + m.at.h * 0.5 - 8.0, name_width + 30.0, 11.0, 0xffe2dd)
+        }
         for c in layer.tiles {
             if c.depth != 0 { continue }
             let r = c.rect

@@ -914,6 +914,31 @@ test "the pointer stirs the liquid under it without a click and the waves settle
     assert a.cells[0].stir == 0.0 && !a.advance(1.0 / 60.0)
 }
 
+priv fn path_disk() -> Disk {
+    let d = Disk.new("/x", 0)
+    let b0 = Batch.new()
+    b0.add_kid(1, std.bytes.of_str("a").view_of(), true, 0, 0)
+    b0.add_kid(5, std.bytes.of_str("r.bin").view_of(), false, 5_000_000, 0)
+    b0.listed.push(Listed { id: 0, loose: 0, files: 1, newest: 0, marks: 0, kids_at: 0, kids_end: 2, links_at: 0 })
+    d.merge(move b0)
+    let b1 = Batch.new()
+    b1.add_kid(2, std.bytes.of_str("b").view_of(), true, 0, 0)
+    b1.add_kid(6, std.bytes.of_str("mid.bin").view_of(), false, 15_000_000, 0)
+    b1.listed.push(Listed { id: 1, loose: 0, files: 1, newest: 0, marks: 0, kids_at: 0, kids_end: 2, links_at: 0 })
+    d.merge(move b1)
+    let b2 = Batch.new()
+    b2.add_kid(3, std.bytes.of_str("c").view_of(), true, 0, 0)
+    b2.add_kid(7, std.bytes.of_str("bfile.bin").view_of(), false, 12_000_000, 0)
+    b2.listed.push(Listed { id: 2, loose: 0, files: 1, newest: 0, marks: 0, kids_at: 0, kids_end: 2, links_at: 0 })
+    d.merge(move b2)
+    let b3 = Batch.new()
+    b3.add_kid(4, std.bytes.of_str("big.bin").view_of(), false, 10_000_000, 0)
+    b3.listed.push(Listed { id: 3, loose: 0, files: 1, newest: 0, marks: 0, kids_at: 0, kids_end: 1, links_at: 0 })
+    d.merge(move b3)
+    d.finish()
+    d
+}
+
 test "the cutaway projects and picks the same folder and folds back" {
     let a = App { disk: Disk.new("/x", 0), place: "/x" }
     a.disk.merge(one(0, 1, 0))
@@ -931,6 +956,39 @@ test "the cutaway projects and picks the same folder and folds back" {
     a.act(.ThreeD(false))
     for _ in 0..60u64 { let _ = a.advance(0.02) }
     assert a.flow.spread == 0.0 && a.flow.layers.is_empty()
+}
+
+test "the cutaway stacks every folder on the path beyond three levels" {
+    let a = App { disk: Disk.new("/x", 0), place: "/x" }
+    for i in 0..5u32 { a.disk.merge(one(i, i + 1, 1_000_000)) }
+    let b = Batch.new()
+    b.add_kid(6, std.bytes.of_str("big.deb").view_of(), false, 9_000_000, 0)
+    b.listed.push(Listed { id: 5, loose: 0, files: 1, newest: 0, marks: 0, kids_at: 0, kids_end: 1, links_at: 0 })
+    a.disk.merge(move b)
+    a.resize(900.0, 640.0)
+    a.grew(false)
+    a.flow.enabled = true
+    a.act(.ThreeD(true))
+    for _ in 0..60u64 { let _ = a.advance(0.02) }
+    assert a.flow.layers.len() == 6
+    for i in 0..6u64 { assert a.flow.layers[i].root == i.to_u32() }
+    let m0 = a.plane(0)
+    let m5 = a.plane(5)
+    assert m0.at.h > 0.0 && m5.at.h > 0.0 && m0.at.y > m5.at.y
+}
+
+test "3D from an opened folder stacks the levels from the scanned root down" {
+    let a = App { disk: path_disk(), place: "/x" }
+    a.resize(1280.0, 800.0)
+    a.grew(false)
+    a.flow.enabled = true
+    a.act(.Go(3))
+    a.act(.ThreeD(true))
+    assert a.flow.layers.len() == 4
+    for i in 0..4u64 {
+        assert a.flow.layers[i].root == i.to_u32()
+        assert a.flow.layers[i].branch == (i + 1).to_u32()
+    }
 }
 
 test "the file trace respects cleanup filters and never arms a deletion" {
