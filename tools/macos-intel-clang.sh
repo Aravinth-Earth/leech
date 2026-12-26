@@ -1,0 +1,34 @@
+#!/bin/bash
+set -euo pipefail
+
+compiler=${LEECH_MACOS_CC:-/usr/bin/clang}
+for source in "$@"; do
+    case "$source" in
+        */2d8c5fc9a8c72a319e504cd822a4dd6c45770d2f3694f727d7c91d4114fbfb63/mac/metal_mac.m)
+            scratch=$(mktemp -d)
+            trap 'rm -rf -- "$scratch"' EXIT
+            # The pinned precompiled Metal library renders text and images
+            # invisible on Intel Macs with Radeon graphics. Use Blood's existing
+            # source compiler fallback without changing the locked package cache.
+            guard='if (memcmp(digest, ui_metallib_source_hash, sizeof(digest)) == 0)'
+            if ! grep -Fq "$guard" "$source"; then
+                echo "Could not locate Blood UI's precompiled Metal library guard" >&2
+                exit 1
+            fi
+            sed "s/$guard/if (0 \&\& memcmp(digest, ui_metallib_source_hash, sizeof(digest)) == 0)/" \
+                "$source" > "$scratch/metal_mac.m"
+            # Keep Clang's dependency scan and relative includes on the original
+            # package paths. Only this compiler invocation sees the edited file.
+            /usr/bin/plutil -create xml1 "$scratch/overlay.plist"
+            /usr/bin/plutil -insert version -integer 0 "$scratch/overlay.plist"
+            /usr/bin/plutil -insert use-external-names -bool NO "$scratch/overlay.plist"
+            /usr/bin/plutil -insert roots -json '[{"type":"file"}]' "$scratch/overlay.plist"
+            /usr/bin/plutil -insert roots.0.name -string "$source" "$scratch/overlay.plist"
+            /usr/bin/plutil -insert roots.0.external-contents -string "$scratch/metal_mac.m" "$scratch/overlay.plist"
+            /usr/bin/plutil -convert json -o "$scratch/overlay.json" "$scratch/overlay.plist"
+            "$compiler" -ivfsoverlay "$scratch/overlay.json" "$@"
+            exit
+            ;;
+    esac
+done
+exec "$compiler" "$@"
