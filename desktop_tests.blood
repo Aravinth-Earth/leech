@@ -133,3 +133,20 @@ test "Windows picker preserves the current map until a valid selection is ready"
     a.disk.merge(one(0, 1, 0))
     assert path_text(a, 1) == a.disk.path(1)
 }
+
+test "welcome screen starts navigation only after a choice" {
+    if !std.os.linux() && std.os.target_os() != 2 { return }
+    let a = App { place: "", home: "/home/me", blank: true, disk: Disk.new("", 0) }
+    a.act(.Computer)
+    if std.os.target_os() == 2 { assert a.jobs.len() == 1 && a.jobs[0] is .Browse { path } && path == "" }
+    else { assert a.jobs.len() == 1 && a.jobs[0] is .Navigate { path, .. } && path == "/" }
+    a.jobs.clear()
+    a.take(.Navigated(.Ready { path: "/x", space: Space {}, whole: false, now: 1 }))
+    assert !a.blank && a.reading && a.jobs.len() == 1 && a.jobs[0] is .Scan
+}
+
+test "welcome stays blank when navigation is cancelled" {
+    let a = App { place: "", home: "/home/me", blank: true, disk: Disk.new("", 0) }
+    a.take(.Navigated(.Cancelled))
+    assert a.blank && !a.reading && a.jobs.is_empty()
+}

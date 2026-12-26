@@ -13,20 +13,23 @@ pub fn main() -> u8 {
                 return time_scan(real_root("/"), seconds_now(), true)
             }
         }
+        let blank = args.is_empty() && (std.os.linux() || win)
         let root = if !args.is_empty() { args[0].clone() } else if win { windows_start(home) }
             else if std.os.linux() { linux_start(home) } else { "/" }
-        if win {
-            let cwd = try { std.sys.cwd()? } catch { std.sys.IoError { .. } => home.clone() }
-            root = windows_root(root, cwd)
-            let wide = win_wide(root)
-            let attrs = Folder.attributes(wide.view_of())
-            if !win_skip(attrs) && (attrs & 16) == 0 {
-                std.sys.Stdio.eprintln("leech: $root is not a folder"); return 1
-            }
-        } else if !root.starts_with("/") { root = std.path.normalize(std.path.join(std.sys.Env.var("PWD") ?? "/", root)) }
-        if !(std.sys.Fs.exists(root) ?? false) { std.sys.Stdio.eprintln("leech: $root does not exist"); return 1 }
+        if !blank {
+            if win {
+                let cwd = try { std.sys.cwd()? } catch { std.sys.IoError { .. } => home.clone() }
+                root = windows_root(root, cwd)
+                let wide = win_wide(root)
+                let attrs = Folder.attributes(wide.view_of())
+                if !win_skip(attrs) && (attrs & 16) == 0 {
+                    std.sys.Stdio.eprintln("leech: $root is not a folder"); return 1
+                }
+            } else if !root.starts_with("/") { root = std.path.normalize(std.path.join(std.sys.Env.var("PWD") ?? "/", root)) }
+            if !(std.sys.Fs.exists(root) ?? false) { std.sys.Stdio.eprintln("leech: $root does not exist"); return 1 }
+        }
         let now = seconds_now()
-        let app = App { place: short_place(root, home), home: home.clone(), whole: root == "/" || win && drive_root(root), disk: Disk.new(real_root(root), now), space: space_of(root) }
+        let app = App { place: if blank { "" } else { short_place(root, home) }, home: home.clone(), whole: !blank && (root == "/" || win && drive_root(root)), blank, disk: Disk.new(if blank { "" } else { real_root(root) }, now), space: if blank { Space {} } else { space_of(root) } }
         if args.len() > 1 && args[1] == "--render" { return leech.shots.run(move app, args.view_of()[2..args.len()]) }
         if args.len() > 1 && args[1] == "--time" { return time_scan(app.disk.root, now, false) }
         let jobs: std.sync.Channel<Job> = std.sync.Channel.unbounded()
@@ -254,7 +257,7 @@ fn window(move app: App, jobs: std.sync.Channel<Job>, results: std.sync.Channel<
     app.liquid = dress(sh)
     app.flow.enabled = dress_flow(sh)
     let scene = ui.Scene.open<Msg>(2048, w, h)
-    app.act(.Rescan)
+    if !app.blank { app.act(.Rescan) }
     let updates = UpdateFlow { updater: transfusion.Updater.new(update_config()) }
     let more = true
     while more { more = session(mut app, mut updates, mut sh, mut scene, jobs, results) }
@@ -267,10 +270,11 @@ fn session(mut app: App, mut updates: UpdateFlow, mut sh: ui.Window, mut scene: 
     scan.linux_environment()
     defer (move scan).close()
     let root = app.disk.root.clone()
+    let blank = app.blank
     let again = false
     app.jobs = []
     scope {
-        let reader = fork { scan.run(root) }
+        let reader = fork { if !blank { scan.run(root) } }
         loop {
             match turn(mut app, mut updates, mut sh, mut scene, scan, jobs, results) {
                 .Rescan => { again = true; break }

@@ -24,7 +24,7 @@ pub enum Done { Checked { node: u32, review: Review }, Trashed { node: u32, prob
     ToggleFolder(u32), ToggleItem(u32), ClearBulk, ReviewBulk, MoveBulk, FileLocation, ReviewList, ThreeD(bool), Replay, Pause, Detail, Large, Trace(u32), Release { x: f32, y: f32 },
     Trees(bool), CheckTree(bool), Search(str), Size(u64), StirCategory { kind: Kind, x: f32 }, Category(Kind), ResetFilters, Layout(bool), Sort, Page(bool), Locate,
     Hover { x: f32, y: f32 }, Leave, Press { x: f32, y: f32, gesture: Gesture }, Go(u32), Up, Age(u64), Pick(u32), Drain, Reveal, OpenFolder, CopyPath, Rescan,
-    Browse, Home, Volumes, MountAt(u64), DismissNavigation
+    Browse, Home, Computer, Volumes, MountAt(u64), DismissNavigation
 }
 
 /// The size of the whole volume and what is free on it, in bytes. Zero when unknown.
@@ -44,6 +44,8 @@ pub struct App {
     place: str
     home: str = ""
     whole: bool = false
+    /// Nothing is scanned yet: the window shows the welcome screen.
+    blank: bool = false
     navigating: bool = false
     volumes: Option<Vec<Mount>> = .None
     nav_note: str = ""
@@ -337,7 +339,7 @@ pub fn App.act(mut a: App, msg: Msg) {
         }
     }
     match msg {
-        .Browse | .Home | .Volumes | .MountAt(_) | .DismissNavigation => { a.navigate(msg); return }
+        .Browse | .Home | .Computer | .Volumes | .MountAt(_) | .DismissNavigation => { a.navigate(msg); return }
         .Up if a.volumes.is_some() => { a.volumes = .None; return }
         .Drain | .MoveBulk | .CheckTree(_) | .Rescan if a.navigating => return
         _ => {}
@@ -558,8 +560,8 @@ pub fn App.act(mut a: App, msg: Msg) {
             a.armed = false
             a.jobs.push(.Reveal { path: a.disk.path(node) })
         }
-        .Rescan => { if !a.busy { a.start_scan(a.disk.root.clone(), a.disk.now) } }
-        .Browse | .Home | .Volumes | .MountAt(_) | .DismissNavigation => {}
+        .Rescan => { if !a.busy && !a.blank { a.start_scan(a.disk.root.clone(), a.disk.now) } }
+        .Browse | .Home | .Computer | .Volumes | .MountAt(_) | .DismissNavigation => {}
     }
 }
 
@@ -572,6 +574,10 @@ fn App.navigate(mut a: App, msg: Msg) {
         .Browse => {
             let path = a.disk.path(a.focus)
             a.jobs.push(.Browse { path: if path.contains("�") { a.disk.root.clone() } else { move path } })
+        }
+        .Computer => {
+            if std.os.target_os() == 2 { a.jobs.push(.Browse { path: "" }) }
+            else { a.jobs.push(.Navigate { path: "/".clone(), mount: .None }) }
         }
         .Home => {
             if a.home.is_empty() || (std.os.linux() && !a.home.starts_with("/")) { a.nav_note = "Your home folder is not set."; return }
@@ -594,6 +600,7 @@ fn App.navigate(mut a: App, msg: Msg) {
 }
 
 fn App.start_scan(mut a: App, root: str, now: u32) {
+    a.blank = false
     a.busy = true
     a.reading = true
     a.flow = Flow { enabled: a.flow.enabled, open: a.flow.open, detail: a.flow.detail, turn: a.flow.turn }
