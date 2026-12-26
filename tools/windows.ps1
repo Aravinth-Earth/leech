@@ -1,4 +1,5 @@
 # Run from the checkout with the Blood Windows IR in ir-win.
+param([switch]$SkipTests)
 $ErrorActionPreference = 'Stop'
 $ir = (Resolve-Path ir-win).Path
 # Add custom shader slots to the staged copy of the Blood UI library. The pinned package and the
@@ -15,10 +16,24 @@ $patch = [IO.File]::ReadAllText((Resolve-Path tools/blood-ui-windows-materials.p
 $target = [IO.Path]::GetRelativePath($PWD.Path, $ui).Replace('\', '/')
 git -c core.autocrlf=false apply --verbose --directory=$target "$ir/ui.patch"
 if ($LASTEXITCODE -ne 0 -or !(Test-Path "$ui/win/materials.hlsl")) { throw 'The Blood UI patch does not match the staged sources' }
+# Give the UI window class an application icon from resource 1 (packaging/Leech.ico).
+$iconPatch = [IO.File]::ReadAllText((Resolve-Path tools/blood-ui-windows-icon.patch).Path).Replace("`r`n", "`n")
+[IO.File]::WriteAllText("$ir/icon.patch", $iconPatch)
+git -c core.autocrlf=false apply --verbose --directory=$target "$ir/icon.patch"
+if ($LASTEXITCODE -ne 0) { throw 'The Blood UI icon patch does not match the staged sources' }
+$clangExe = (Get-Command clang.exe -ErrorAction SilentlyContinue).Source
+if (-not $clangExe) { throw 'clang.exe is required to compile the Windows icon resource' }
+$llvmRc = Join-Path (Split-Path $clangExe) 'llvm-rc.exe'
+if (-not (Test-Path -LiteralPath $llvmRc)) { throw 'llvm-rc.exe was not found beside clang.exe' }
+Push-Location (Join-Path $PSScriptRoot '..\packaging')
+try {
+    & $llvmRc /fo "$ir/leech.res" Leech.rc
+    if ($LASTEXITCODE -ne 0) { throw 'llvm-rc.exe failed to compile Leech.rc' }
+} finally { Pop-Location }
 # Blood's bootstrap script only links the standard library. Add pkg/ui's Win32 libraries.
 $script = Get-Content "$ir/bootstrap.ps1" -Raw
 $libs = 'd3d12 dxgi dwrite dcomp dwmapi imm32 ole32 oleaut32 shell32 uuid dxguid user32 gdi32'
-$extra = ($libs.Split(' ') | ForEach-Object { "'-l$_'" }) -join ' '
+$extra = (($libs.Split(' ') | ForEach-Object { "'-l$_'" }) -join ' ') + ' leech.res'
 $marker = 'blood0.res @sysLibs'
 if (!$script.Contains($marker)) { throw 'Unknown Blood link command' }
 $script.Replace($marker, "$marker $extra '-Wl,/subsystem:windows,/entry:mainCRTStartup'") |
@@ -29,6 +44,10 @@ $exe = Join-Path $dist Leech.exe
 Copy-Item "$ir/blood0.exe" $exe
 Copy-Item LICENSE, README.md, "$ir/THIRD-PARTY-NOTICES.md", "$ir/UNICODE-LICENSE.txt" $dist
 Copy-Item "$ir/LICENSE" "$dist/Blood-LICENSE.txt"
+if ($SkipTests) {
+    Write-Host "Skipped Windows smoke tests (-SkipTests). Built: $exe"
+    return
+}
 
 # Test a project path outside the protected AppData Temp. Include spaces, Unicode and a loop.
 $sample = Join-Path $ir "LibraryClients test é $([guid]::NewGuid())"

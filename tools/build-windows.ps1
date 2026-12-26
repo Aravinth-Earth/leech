@@ -14,7 +14,8 @@
 # Usage:
 #   pwsh -File tools/build-windows.ps1
 param(
-    [string]$BloodVersion = '0.0.23'
+    [string]$BloodVersion = '0.0.23',
+    [switch]$SkipTests
 )
 
 $ErrorActionPreference = 'Stop'
@@ -186,7 +187,11 @@ try {
     }
 
     Write-Host 'Linking and testing Leech.exe on Windows...'
-    & (Join-Path $PSScriptRoot 'windows.ps1')
+    if ($SkipTests) {
+        & (Join-Path $PSScriptRoot 'windows.ps1') -SkipTests
+    } else {
+        & (Join-Path $PSScriptRoot 'windows.ps1')
+    }
     if ($LASTEXITCODE -ne 0) { throw 'Windows link or smoke tests failed' }
 
     Write-Host ''

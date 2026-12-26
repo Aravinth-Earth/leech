@@ -139,6 +139,10 @@ winget install Microsoft.PowerShell
 pwsh -File tools/build-windows.ps1
 ```
 
+If Smart App Control blocks the unsigned local build from running its smoke tests, link without
+running them (`pwsh -File tools/build-windows.ps1 -SkipTests`); the Windows CI runner runs the
+full suite.
+
 The build also runs locally. To install it for the current user (Start Menu entry so Windows
 Search finds Leech, optional Desktop shortcut, user PATH update):
 
