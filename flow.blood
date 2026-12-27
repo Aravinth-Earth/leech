@@ -4,6 +4,8 @@ namespace leech
 
 pub struct Layer {
     root: u32
+    /// 1-based level of this folder from the scanned root; the plane's LEVEL tag.
+    level: u64
     tiles: Vec<Cell>
     branch: u32
     anchor: ui.Rect
@@ -63,6 +65,11 @@ priv fn largest_files(d: Disk, root: u32, matches: bool, large: bool) -> Vec<u32
 fn App.restack(mut a: App) {
     a.flow.layers.clear()
     if !a.flow.open && a.flow.spread == 0.0 { return }
+    // Distance of the focused folder from the scanned root, so the LEVEL tags keep identifying
+    // the real level even when a stack capped at MAX_LAYERS cannot start at the root.
+    let depth: u64 = 0
+    let at = a.focus
+    while at != 0 { at = a.disk.parent(at); depth += 1 }
     // One plane for each folder from the scanned root (node 0) down to the focused folder, with
     // the tile leading to the next level as its branch.
     if !a.flow.overview {
@@ -81,11 +88,12 @@ fn App.restack(mut a: App) {
                 if a.disk.under(next, c.top) || a.disk.under(c.top, next) { branch = c.top; anchor = c.rect; break }
             }
             if branch == NONE { break false }
-            a.flow.layers.push(Layer { root: above[j], tiles: move tiles, branch, anchor })
+            a.flow.layers.push(Layer { root: above[j], level: depth - above.len() + j + 1, tiles: move tiles, branch, anchor })
         } else { true }
         if !ok { a.flow.layers.clear() }
     }
     let node = a.focus
+    let level = depth + 1
     // Then one plane per folder below it, all the way down, until the branch ends.
     loop {
         if a.flow.layers.len() >= MAX_LAYERS { break }
@@ -93,7 +101,7 @@ fn App.restack(mut a: App) {
         fill(a.disk, node, a.map_rect(), 0, NONE, a.matches_only, true, mut tiles)
         if tiles.is_empty() { break }
         if a.flow.overview {
-            a.flow.layers.push(Layer { root: node, tiles: move tiles, branch: NONE, anchor: ui.Rect.zero() })
+            a.flow.layers.push(Layer { root: node, level, tiles: move tiles, branch: NONE, anchor: ui.Rect.zero() })
             break
         }
         let choice: Option<Cell> = .None
@@ -103,10 +111,11 @@ fn App.restack(mut a: App) {
             if choice.is_none() { choice = .Some(c) }
         }
         let .Some(c) = choice else { break }
-        a.flow.layers.push(Layer { root: node, tiles: move tiles, branch: c.top, anchor: c.rect })
+        a.flow.layers.push(Layer { root: node, level, tiles: move tiles, branch: c.top, anchor: c.rect })
         if a.flow.pinned != NONE && !a.disk.under(a.flow.pinned, c.top) { break }
         if c.node == node || !a.disk.is_dir(c.node) || a.matches_only && a.disk.item_at(c.node).is_some() { break }
         node = c.node
+        level += 1
     }
 }
 

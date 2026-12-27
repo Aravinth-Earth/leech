@@ -1021,7 +1021,7 @@ test "the cutaway stacks every folder on the path beyond three levels" {
     a.act(.ThreeD(true))
     for _ in 0..60u64 { let _ = a.advance(0.02) }
     assert a.flow.layers.len() == 6
-    for i in 0..6u64 { assert a.flow.layers[i].root == i.to_u32() }
+    for i in 0..6u64 { assert a.flow.layers[i].root == i.to_u32() && a.flow.layers[i].level == i + 1 }
     let m0 = a.plane(0)
     let m5 = a.plane(5)
     assert m0.at.h > 0.0 && m5.at.h > 0.0 && m0.at.y > m5.at.y
@@ -1037,8 +1037,58 @@ test "3D from an opened folder stacks the levels from the scanned root down" {
     assert a.flow.layers.len() == 4
     for i in 0..4u64 {
         assert a.flow.layers[i].root == i.to_u32()
+        assert a.flow.layers[i].level == i + 1
         assert a.flow.layers[i].branch == (i + 1).to_u32()
     }
+}
+
+/// A chain of `depth` nested folders below the root, each with loose small files, ending in a file.
+priv fn deep_chain(depth: u32) -> Disk {
+    let d = Disk.new("/x", 0)
+    for i in 0..depth { d.merge(one(i, i + 1, 1_000_000)) }
+    let b = Batch.new()
+    b.add_kid(depth + 1, std.bytes.of_str("leaf.bin").view_of(), false, 9_000_000, 0)
+    b.listed.push(Listed { id: depth, loose: 0, files: 1, newest: 0, marks: 0, kids_at: 0, kids_end: 1, links_at: 0 })
+    d.merge(move b)
+    d.finish()
+    d
+}
+
+test "a focus below the layer cap keeps its plane, level tag and click target" {
+    let a = App { disk: deep_chain(27), place: "/x" }
+    a.resize(900.0, 640.0)
+    a.grew(false)
+    a.flow.enabled = true
+    a.act(.Go(27))
+    a.act(.ThreeD(true))
+    for _ in 0..60u64 { let _ = a.advance(0.02) }
+    assert a.focus == 27u32 && a.flow.layers.len() == MAX_LAYERS
+    // The capped stack keeps the 23 nearest ancestors and ends at the focused folder.
+    for i in 0..MAX_LAYERS {
+        assert a.flow.layers[i].root == (i + 4).to_u32()
+        assert a.flow.layers[i].level == i + 5
+        assert a.flow.layers[i].branch == (i + 5).to_u32()
+        if i + 1 < MAX_LAYERS { assert a.flow.layers[i].branch == a.flow.layers[i + 1].root }
+    }
+    // LEVEL tags keep the level from the scanned root even though the root plane is cut off.
+    assert level_tag(a.flow.layers[0].level) == "LEVEL 05"
+    assert a.disk.name(a.flow.layers[0].root) == "f4"
+    assert level_tag(a.flow.layers[9].level) == "LEVEL 14"
+    assert level_tag(a.flow.layers[23].level) == "LEVEL 28"
+    assert a.flow.layers[23].root == a.focus && a.disk.name(a.focus) == "f27"
+    // The focused folder has a plane of its own inside the map at the minimum window size.
+    let m = a.plane(23)
+    let full = a.map_rect()
+    assert m.at.h > 0.0 && m.at.w > 0.0
+    assert m.at.x >= full.x && m.at.y >= full.y && m.at.x + m.at.w <= full.x + full.w && m.at.y + m.at.h <= full.y + full.h
+    // With the detail tiles off, a click on the plane above selects the focused folder.
+    a.act(.Detail)
+    assert !a.flow.detail
+    let (x, y) = a.plane(22).point(a.flow.layers[22].anchor, full)
+    assert a.flow_hit(x, y) == Option.Some(27u32)
+    a.act(.Press { x, y, gesture: .Select })
+    a.act(.Release { x, y })
+    assert a.picked == Option.Some(27u32)
 }
 
 test "the file trace respects cleanup filters and never arms a deletion" {

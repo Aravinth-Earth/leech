@@ -805,6 +805,9 @@ priv fn flow_text(mut v: ui.View<Msg>, s: str, x: f32, y: f32, w: f32, size: f32
     }
 }
 
+/// The level tag beside a cutaway plane: `LEVEL 01` up to `LEVEL 09`, then `LEVEL 10` and up.
+fn level_tag(level: u64) -> str { if level < 10 { "LEVEL 0${level}" } else { "LEVEL ${level}" } }
+
 /// A file can be below the detail threshold. Stop at its smallest visible
 /// ancestor instead of inventing a position among the aggregated files.
 priv fn trace_rect(d: Disk, layer: Layer, node: u32, detail: bool) -> Option<ui.Rect> {
@@ -878,7 +881,7 @@ priv fn cutaway(a: App, mut v: ui.View<Msg>, full: ui.Rect) {
         let layer: view Layer = a.flow.layers[i]
         let y = m.at.y + m.at.h * 0.5 - 30.0
         let name = if layer.root == 0 && a.whole && std.os.target_os() == 1 { "This Mac" } else { a.disk.name(layer.root) }
-        let tag = if i < 9 { "LEVEL 0${i + 1}" } else { "LEVEL ${i + 1}" }
+        let tag = level_tag(layer.level)
         if m.at.h >= 74.0 {
             flow_text(mut v, tag, 4.0, y, name_width, 10.5, 0xff7782)
             flow_text(mut v, name, 4.0, y + 18.0, name_width, 14.0, BONE)
