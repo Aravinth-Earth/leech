@@ -15,11 +15,13 @@ $patch = [IO.File]::ReadAllText((Resolve-Path tools/blood-ui-windows-materials.p
 $target = [IO.Path]::GetRelativePath($PWD.Path, $ui).Replace('\', '/')
 git -c core.autocrlf=false apply --verbose --directory=$target "$ir/ui.patch"
 if ($LASTEXITCODE -ne 0 -or !(Test-Path "$ui/win/materials.hlsl")) { throw 'The Blood UI patch does not match the staged sources' }
-# Match the version used by the update panel and the macOS package.
+# Blood's --emit-ir bootstrap writes blood0.res even when the package defines
+# Windows metadata. Keep Leech's version and icon in the linked preview too.
 $version = @(Select-String -Path updates.blood -Pattern '^priv const VERSION: str = "([0-9]+\.[0-9]+\.[0-9]+)"$')
 if ($version.Count -ne 1) { throw 'Expected one Leech version in updates.blood' }
 $version = $version[0].Matches[0].Groups[1].Value + '.0'
 [IO.File]::WriteAllText("$ir/version.rc", @"
+1 ICON "packaging/Leech.ico"
 1 VERSIONINFO
 FILEVERSION $($version.Replace('.', ','))
 PRODUCTVERSION $($version.Replace('.', ','))
@@ -46,7 +48,7 @@ END
 & llvm-rc.exe /FO "$ir/version.res" "$ir/version.rc"
 if ($LASTEXITCODE -ne 0) { throw 'Failed to compile Leech version information' }
 
-# Blood 0.0.23 puts RT_VERSION first after the null header. Keep the manifest and any
+# Blood 0.0.25 puts RT_VERSION first after the null header. Keep the manifest and any
 # other resources byte for byte, including the original alignment and language.
 $resources = [IO.File]::ReadAllBytes("$ir/blood0.res")
 # Each header starts with the payload size and header size, then ordinal type and ID.
@@ -71,6 +73,10 @@ $script.Replace($marker, "version.res remaining.res @sysLibs $extra '-Wl,/subsys
 $dist = (New-Item -ItemType Directory -Force dist).FullName
 $exe = Join-Path $dist Leech.exe
 Copy-Item "$ir/blood0.exe" $exe
+Add-Type -AssemblyName System.Drawing
+$icon = [Drawing.Icon]::ExtractAssociatedIcon($exe)
+if (!$icon) { throw 'Missing Leech icon' }
+$icon.Dispose()
 $info = [Diagnostics.FileVersionInfo]::GetVersionInfo($exe)
 $fileVersion = "$($info.FileMajorPart).$($info.FileMinorPart).$($info.FileBuildPart).$($info.FilePrivatePart)"
 $productVersion = "$($info.ProductMajorPart).$($info.ProductMinorPart).$($info.ProductBuildPart).$($info.ProductPrivatePart)"
