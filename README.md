@@ -96,6 +96,21 @@ gh attestation verify "leech-<version>-linux-x86_64.tar.gz" \
 
 On Arch Linux, use the Linux release tarball above when available. The [Arch PKGBUILD](packaging/arch/README.md) is a historical example pinned to Leech 0.1.2 and Blood 0.0.22.
 
+### Optional Cachix binary cache
+
+Leech builds from source by default and does not configure or trust any Cachix cache. If your repository maintainer publishes a cache, get its URL and signing public key from a source you trust. To opt in, add both to your Nix configuration (replace the placeholders and keep your existing entries):
+
+```conf
+extra-substituters = https://<cache-name>.cachix.org
+extra-trusted-public-keys = <cache-signing-public-key>
+```
+
+On a multi-user Nix installation, ask your administrator to add these to the daemon configuration if your user cannot set them. A cache hit requires the same `x86_64-linux` package output and locked dependencies as a published build. If that output is not cached, `nix run .` can still build it locally.
+
+To publish from your own repository, create a Cachix cache you control and a write token scoped to that cache. In GitHub's Actions settings, set the repository variable `LEECH_CACHIX_CACHE` to the cache name (not a URL) and the repository secret `CACHIX_AUTH_TOKEN` to the token. Only enable this in a repository where you trust the people who can push to `main` or edit workflows.
+
+The Linux workflow uploads the tested package and its runtime dependencies only after a successful build and scan/Vulkan smoke test on a push to `main` or a manual **Linux** run from `main`. Pull requests, tags and other branches do not publish. Leave the variable unset or remove it to disable publication; when it is set, a missing token or failed upload fails the workflow.
+
 ## Windows preview
 
 Use Windows 10 or 11 on a processor that supports x86-64-v3; AVX2 alone is not sufficient. Extract the Windows zip from [Releases](https://github.com/cyriltovena/leech/releases). Open **Leech.exe** to scan your user profile. If the profile is unavailable, Leech starts on the system drive. The preview is unsigned. If Windows reports a missing VCRUNTIME140.dll, install the [Microsoft Visual C++ x64 runtime](https://aka.ms/vc14/vc_redist.x64.exe).
