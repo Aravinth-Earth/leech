@@ -20,7 +20,8 @@ else
     blood pkg fetch --frozen
     blood build leech.main --release --target macos-arm64 -o "$stage/arm64"
     # Full LTO resolves cross-module references before the Intel linker runs.
-    blood build leech.main --release --target macos-x64 --lto full -o "$stage/x86_64"
+    LEECH_MACOS_CC="${BLOOD_CC:-/usr/bin/clang}" BLOOD_CC="$PWD/tools/macos-intel-clang.sh" \
+        blood build leech.main --release --target macos-x64 --lto full -o "$stage/x86_64"
     lipo -create "$stage/arm64" "$stage/x86_64" -output "$exe"
     lipo "$exe" -verify_arch arm64
     lipo "$exe" -verify_arch x86_64
