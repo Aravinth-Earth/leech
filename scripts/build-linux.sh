@@ -347,11 +347,6 @@ for arg in "$@"; do
         -c|-S|-E|-M|-MM|-fsyntax-only)
             compiling_only=1
             ;;
-        */linux/*.c)
-            # The UI emits optional ELF library names with inline assembly;
-            # use its portable branch and link explicitly.
-            ui_flags=(-U__ELF__)
-            ;;
         -I/usr/include/freetype2|-I/usr/include/harfbuzz|-I/usr/local/include)
             # Staged copies under the wrapper prefix take precedence via -isystem.
             continue

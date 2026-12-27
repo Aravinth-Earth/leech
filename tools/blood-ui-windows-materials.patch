@@ -1,3 +1,8 @@
+Custom Direct3D 12 quad materials for the Windows host of Blood UI.
+Based on Blood UI 427981f4d5a53da52eaa1f70b75170bd23c2de46 (v0.0.25).
+MIT; see tools/blood-ui.LICENSE for the Blood UI copyright and permission notice.
+tools/windows.ps1 applies it to the sources that Blood stages for the Windows link.
+
 diff --git a/win/d3d12_win.c b/win/d3d12_win.c
 index 5f54b87..80f16bc 100644
 --- a/win/d3d12_win.c
@@ -15,7 +20,7 @@ index 5f54b87..80f16bc 100644
 @@ -150,6 +153,21 @@ typedef struct UiPsoSet {
  // 1280 = lcm(256, 80, 64, 32, 16), so every CBV address and StructuredBuffer FirstElement is exact.
  #define RING_ALIGN         1280uLL
- 
+
 +// Custom material slots, as on macOS (mac/ui_abi.h).
 +#ifndef UI_QUAD_MATERIAL_BASE
 +#define UI_QUAD_MATERIAL_BASE 64u
@@ -32,7 +37,7 @@ index 5f54b87..80f16bc 100644
 +};
 +
  #define COM_RELEASE(p) do { if (p) { IUnknown_Release((IUnknown *)(p)); (p) = NULL; } } while (0)
- 
+
  static uint64_t align_up(uint64_t v, uint64_t a) {
 @@ -847,6 +865,11 @@ struct UiGpu {
      bool                        test_capture_bb;
@@ -44,7 +49,7 @@ index 5f54b87..80f16bc 100644
 +    ID3DBlob                   *mat_ps[UI_MAX_MATERIALS];
 +    ID3D12PipelineState        *mat_pso[UI_MAX_MATERIALS];
  };
- 
+
  // Call the explicit out-parameter vtable slot directly: both the Windows SDK
 @@ -1482,6 +1505,7 @@ static void release_gpu_objects(UiGpu *g, bool skip_wait, bool keep_retained) {
      COM_RELEASE(g->fence);
@@ -52,11 +57,11 @@ index 5f54b87..80f16bc 100644
      COM_RELEASE(g->srv_heap);
 +    for (uint32_t i = 0u; i < UI_MAX_MATERIALS; i++) COM_RELEASE(g->mat_pso[i]);
  }
- 
+
  static uint32_t next_image_inst_cap(uint32_t cur, uint32_t need, uint64_t max_bytes) {
 @@ -1720,6 +1744,8 @@ void ui_gpu_destroy(UiGpu *g) {
      }
- 
+
      release_gpu_objects(g, false, false);
 +    for (uint32_t i = 0u; i < UI_MAX_MATERIALS; i++) COM_RELEASE(g->mat_ps[i]);
 +    COM_RELEASE(g->mat_vs);
@@ -76,11 +81,11 @@ index 5f54b87..80f16bc 100644
 +    }
      return true;
  }
- 
+
 @@ -2420,16 +2453,27 @@ static void set_draw_cb(
      ID3D12GraphicsCommandList_SetGraphicsRoot32BitConstants(cmd, 0u, 4u, vals, 0u);
  }
- 
+
 +// The pipeline of one quad: vibrancy, a registered material, or the built-in quad shader. A
 +// material kind without a compiled pipeline draws with the built-in one, as on macOS.
 +static ID3D12PipelineState *quad_pso_for(UiGpu *g, const UiPsoSet *psos, uint32_t kind) {
@@ -342,7 +347,7 @@ index a3c1740..0f3637b 100644
 @@ -5425,6 +5425,19 @@ uint64_t blood_ui_present_frame(
      return us;
  }
- 
+
 +// Windows counterpart of blood_mac_register_material: an HLSL material for quads of kind
 +// UI_QUAD_MATERIAL_BASE + slot. Returns `slot`, or 0 when it does not compile.
 +uint32_t blood_win_register_material(

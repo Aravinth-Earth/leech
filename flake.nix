@@ -76,14 +76,11 @@
             linkLibs=(-Wl,--push-state,--no-as-needed -lvulkan -Wl,--pop-state
                       -lwayland-client -lxkbcommon -lxcb -lxcb-randr -lwgpu_native
                       -lharfbuzz -lfontconfig -lfreetype -ldbus-1)
-            # The UI emits optional ELF library names with inline assembly.
-            # Use its portable branch for those sources and link explicitly.
             uiFlags=()
             uiPatchRoot=
             for arg in "$@"; do
               case "$arg" in
                 -c|-S|-E|-M|-MM|-fsyntax-only) linkFlags=(); linkLibs=() ;;
-                */linux/*.c) uiFlags=(-U__ELF__) ;;
               esac
               case "$arg" in
                 */${uiHash}/linux/shell_linux.c|\
