@@ -29,7 +29,7 @@ permissions:
   contents: read
 
 env:
-  BLOOD_VERSION: '0.0.23'
+  BLOOD_VERSION: '0.0.25'
   # Blood UI needs #embed (Clang 19+); Ubuntu 24.04's default is Clang 18.
   CLANG_VERSION: '20'
   WGPU_VERSION: 'v29.0.1.1'
@@ -48,13 +48,13 @@ jobs:
           - arch: x86_64
             runner: ubuntu-24.04
             blood_arch: x86_64
-            blood_sha256: 22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a
+            blood_sha256: 0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84
             wgpu_arch: x86_64
             wgpu_sha256: 95a4d90c071005a98d03eab348beaa6b07e16eb00d1dcdb9f8348f75eb97ec5a
           - arch: arm64
             runner: ubuntu-24.04-arm
             blood_arch: arm64
-            blood_sha256: d91624e00ac7560d213b17b6e0e44bd147710971a15a4fbd6985bf6efb506d7e
+            blood_sha256: 68a0dd09f4386ee8a39c4120857e015fc94afa1830ca98341bb7a0fb294b2249
             wgpu_arch: aarch64
             wgpu_sha256: 015fcdf1dbae82e614a783cc38017e5399ae0927a889fe9b69c9b664bc61b47a
 

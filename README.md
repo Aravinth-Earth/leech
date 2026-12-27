@@ -62,13 +62,13 @@ To add Leech to your application menu, run `nix profile install .` from this che
 
 Use **Folder…** (`Ctrl+O`) to choose a directory, **Home** to return to your home directory, or **Volumes** to scan a different mount. The picker uses Zenity. **Reveal** asks the desktop file manager to select the item and falls back to opening its parent.
 
-The flake supplies Blood 0.0.23, Clang, wgpu-native and the desktop tools. The graphical view needs a Vulkan driver and a Wayland or X11 session. On x86-64 the Blood compiler requires x86-64-v3. Tested on x86-64 NixOS with Wayland.
+The flake supplies Blood 0.0.25, Clang, wgpu-native and the desktop tools. The graphical view needs a Vulkan driver and a Wayland or X11 session. On x86-64 the Blood compiler requires x86-64-v3. Tested on x86-64 NixOS with Wayland.
 
 The Nix build enables liquid tiles and the 3D view through Vulkan. If a material cannot load, Leech falls back to flat tiles or hides the 3D control. The flake applies `tools/blood-ui-linux-materials.patch` to the pinned Blood UI at compile time. Use `nix develop` or `scripts/build-linux.sh` (Clang 19 or later) for local builds; the stock Linux UI lacks the material registration function. Scans count allocated blocks, skip mounted subdirectories and do not follow directory symlinks. Scan each mounted volume separately. Reflinks can count more than once. The desktop actions use xdg-open and GIO Trash.
 
 The Linux scan lists the Nix store, Cargo registry and Git downloads, Flatpak installations and common distribution package caches for inspection. These totals include installed software and shared data. Leech disables Trash for those trees and their enclosing caches. Use the owning package manager to check what can be removed.
 
-For local development with Blood 0.0.23 already installed, run `nix develop`, then `blood pkg fetch` and `blood test`.
+For local development with Blood 0.0.25 already installed, run `nix develop`, then `blood pkg fetch` and `blood test`.
 
 To smoke-test the packaged renderer without a desktop session, run:
 
@@ -162,7 +162,7 @@ Worktrees are for inspection only. Run Git checks only on repositories you trust
 
 ## Build for Windows
 
-Use Blood 0.0.23 on Linux or macOS to generate the Windows build files.
+Use Blood 0.0.25 on Linux or macOS to generate the Windows build files.
 
 ```sh
 blood pkg fetch
@@ -175,12 +175,12 @@ The pinned Blood UI has no custom Direct3D shaders. The script applies `tools/bl
 
 ## Build for macOS
 
-Use an Apple silicon Mac with macOS 15 or later, Xcode Command Line Tools 16.3 or later and [Blood](https://blood-lang.org). The project pins Blood 0.0.23 and the UI library revision.
+Use an Apple silicon Mac with macOS 15 or later, Xcode Command Line Tools 16.3 or later and [Blood](https://blood-lang.org). The project pins Blood 0.0.25 and the UI library revision.
 
 ```sh
 git clone https://github.com/cyriltovena/leech.git
 cd leech
-export BLOOD_TOOLCHAIN=0.0.23
+export BLOOD_TOOLCHAIN=0.0.25
 blood pkg fetch
 blood build leech.main --release -o leech
 ./leech "$HOME"
@@ -191,7 +191,7 @@ blood build leech.main --release -o leech
 The package script builds a universal app for Intel and Apple silicon Macs on macOS 15 or later. Run it on Apple silicon.
 
 ```sh
-BLOOD_TOOLCHAIN=0.0.23 ./scripts/package-macos.sh
+BLOOD_TOOLCHAIN=0.0.25 ./scripts/package-macos.sh
 mkdir -p "$HOME/Applications"
 mv -i dist/Leech.app "$HOME/Applications/"
 ```
@@ -202,7 +202,7 @@ Pass an existing macOS release executable to preserve its architectures and skip
 
 ## Development
 
-On Windows x64 use Blood 0.0.23, Git for Windows, Clang and the Visual Studio C++ tools. Run `blood pkg fetch` first. Windows CI lists tests guarded for other platforms with `blood test --list --tag macos,linux`, then runs `blood test --skip-tag macos --skip-tag linux`. The separate packaged app checks cover junctions and Direct3D.
+On Windows x64 use Blood 0.0.25, Git for Windows, Clang and the Visual Studio C++ tools. Run `blood pkg fetch` first. Windows CI lists tests guarded for other platforms with `blood test --list --tag macos,linux`, then runs `blood test --skip-tag macos --skip-tag linux`. The separate packaged app checks cover junctions and Direct3D.
 
 ```sh
 blood test
