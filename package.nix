@@ -4,20 +4,20 @@ let
   arm = pkgs.stdenv.hostPlatform.isAarch64;
   blood = pkgs.llvmPackages.stdenv.mkDerivation {
     pname = "blood";
-    version = "0.0.23";
+    version = "0.0.25";
     src = pkgs.fetchurl {
-      url = "https://github.com/anomalyco/blood/releases/download/v0.0.23/blood-0.0.23-linux-${
+      url = "https://github.com/anomalyco/blood/releases/download/v0.0.25/blood-0.0.25-linux-${
         if arm then "arm64" else "x86_64"
       }.tar.gz";
       sha256 =
         if arm then
-          "d91624e00ac7560d213b17b6e0e44bd147710971a15a4fbd6985bf6efb506d7e"
+          "68a0dd09f4386ee8a39c4120857e015fc94afa1830ca98341bb7a0fb294b2249"
         else
-          "22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a";
+          "0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84";
     };
     sourceArchive = pkgs.fetchurl {
-      url = "https://codeload.github.com/anomalyco/blood/tar.gz/refs/tags/v0.0.23";
-      sha256 = "0c2fd699b09525d0cae2f31167295baea5dd85db3b13fd4337db675c0cb7272c";
+      url = "https://codeload.github.com/anomalyco/blood/tar.gz/refs/tags/v0.0.25";
+      sha256 = "26bbe6ab2fc277aca02817b9020e592d89e1af0b32552dfbc6a0aa7e460205ca";
     };
     dontUnpack = true;
     dontFixup = true;
@@ -48,7 +48,7 @@ let
           pkgs.cacert
         ];
         outputHashMode = "recursive";
-        outputHash = "sha256-k+nLsBI7OAgTxuKZfwueVd6as89k5TThXZWIOUp1tPQ=";
+        outputHash = "sha256-6FxOA8V6aPv9NT+LEUXhmnIiFhYsuI+x0jXdbS/VxiA=";
       }
       ''
         export HOME=$TMPDIR/home XDG_CACHE_HOME=$TMPDIR/cache
@@ -91,6 +91,10 @@ pkgs.llvmPackages.stdenv.mkDerivation {
     install -Dm755 leech $out/bin/leech
     install -Dm644 ${./LICENSE} $out/share/licenses/leech/LICENSE
     install -Dm644 ${./tools/blood-ui.LICENSE} $out/share/licenses/leech/Blood-UI.LICENSE
+    install -Dm644 ${./packaging/Leech.svg} "$out/share/icons/hicolor/scalable/apps/leech.svg"
+    install -Dm644 ${./packaging/leech.desktop} "$out/share/applications/leech.desktop"
+    substituteInPlace "$out/share/applications/leech.desktop" \
+      --replace-fail 'Exec=leech %f' "Exec=$out/bin/leech %f"
     wrapProgram $out/bin/leech --prefix PATH : ${
       lib.makeBinPath [
         pkgs.git
@@ -99,6 +103,14 @@ pkgs.llvmPackages.stdenv.mkDerivation {
         pkgs.zenity
       ]
     }
+  '';
+  doInstallCheck = true;
+  nativeInstallCheckInputs = [ pkgs.desktop-file-utils ];
+  installCheckPhase = ''
+    runHook preInstallCheck
+    desktop-file-validate "$out/share/applications/leech.desktop"
+    test -s "$out/share/icons/hicolor/scalable/apps/leech.svg"
+    runHook postInstallCheck
   '';
   meta.mainProgram = "leech";
 }

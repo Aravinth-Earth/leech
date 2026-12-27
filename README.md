@@ -58,15 +58,17 @@ nix run . -- "$HOME" --time
 
 Leech starts in your home directory. If it is unavailable, Leech starts at the filesystem root. An explicit path takes priority.
 
+To add Leech to your application menu, run `nix profile install .` from this checkout. Desktops that register folder handlers from your profile can also offer Leech in a folder's **Open With** menu. To scan a folder directly from the command line, run `nix run . -- /path/to/folder`.
+
 Use **Folder…** (`Ctrl+O`) to choose a directory, **Home** to return to your home directory, or **Volumes** to scan a different mount. The picker uses Zenity. **Reveal** asks the desktop file manager to select the item and falls back to opening its parent.
 
-The flake supplies Blood 0.0.23, Clang, wgpu-native and the desktop tools. The graphical view needs a Vulkan driver and a Wayland or X11 session. On x86-64 the Blood compiler requires x86-64-v3. Tested on x86-64 NixOS with Wayland.
+The flake supplies Blood 0.0.25, Clang, wgpu-native and the desktop tools. The graphical view needs a Vulkan driver and a Wayland or X11 session. On x86-64 the Blood compiler requires x86-64-v3. Tested on x86-64 NixOS with Wayland.
 
-The Nix build enables liquid tiles and the 3D view through Vulkan. If a material cannot load, Leech falls back to flat tiles or hides the 3D control. The flake applies `tools/blood-ui-linux-materials.patch` to the pinned Blood UI at compile time. Use `nix develop` for local builds; the stock Linux UI lacks the material registration function. Scans count allocated blocks, skip mounted subdirectories and do not follow directory symlinks. Scan each mounted volume separately. Reflinks can count more than once. The desktop actions use xdg-open and GIO Trash.
+The Nix build enables liquid tiles and the 3D view through Vulkan. If a material cannot load, Leech falls back to flat tiles or hides the 3D control. The flake applies `tools/blood-ui-linux-materials.patch` to the pinned Blood UI at compile time. Use `nix develop` or `scripts/build-linux.sh` (Clang 19 or later) for local builds; the stock Linux UI lacks the material registration function. Scans count allocated blocks, skip mounted subdirectories and do not follow directory symlinks. Scan each mounted volume separately. Reflinks can count more than once. The desktop actions use xdg-open and GIO Trash.
 
 The Linux scan lists the Nix store, Cargo registry and Git downloads, Flatpak installations and common distribution package caches for inspection. These totals include installed software and shared data. Leech disables Trash for those trees and their enclosing caches. Use the owning package manager to check what can be removed.
 
-For local development with Blood 0.0.23 already installed, run `nix develop`, then `blood pkg fetch` and `blood test`.
+For local development with Blood 0.0.25 already installed, run `nix develop`, then `blood pkg fetch` and `blood test`.
 
 To smoke-test the packaged renderer without a desktop session, run:
 
@@ -77,6 +79,38 @@ python3 tools/linux-smoke.py result/bin/leech
 
 The smoke needs Python 3 and a Vulkan driver. To use Mesa's software driver (Lavapipe), set `VK_DRIVER_FILES` to the path of its `lvp_icd` JSON file before running the script. The script checks scan totals and the 2D cleanup tile, then opens 3D on a second sample and verifies cutaway shading rather than just a complete frame.
 
+## Linux release tarball
+
+Prebuilt Linux archives (`leech-<version>-linux-x86_64.tar.gz`, `leech-<version>-linux-arm64.tar.gz`, and `SHA256SUMS-linux`) are published from [Releases](https://github.com/cyriltovena/leech/releases) by the [Linux release workflow](.github/workflows/linux-release.yml). They include the same liquid tiles and 3D view as the Nix build, with the same Vulkan, Wayland or X11, and x86-64-v3 requirements. Install Zenity for the **Folder…** picker.
+
+Verify the checksum and Sigstore build provenance with the GitHub CLI before running a tarball:
+
+```sh
+sha256sum --ignore-missing -c SHA256SUMS-linux
+gh attestation verify "leech-<version>-linux-x86_64.tar.gz" \
+  --repo cyriltovena/leech \
+  --signer-workflow cyriltovena/leech/.github/workflows/linux-release.yml \
+  --source-ref "refs/tags/v<version>" \
+  --deny-self-hosted-runners
+```
+
+On Arch Linux, use the Linux release tarball above when available. The [Arch PKGBUILD](packaging/arch/README.md) is a historical example pinned to Leech 0.1.2 and Blood 0.0.22.
+
+### Optional Cachix binary cache
+
+Leech builds from source by default and does not configure or trust any Cachix cache. If your repository maintainer publishes a cache, get its URL and signing public key from a source you trust. To opt in, add both to your Nix configuration (replace the placeholders and keep your existing entries):
+
+```conf
+extra-substituters = https://<cache-name>.cachix.org
+extra-trusted-public-keys = <cache-signing-public-key>
+```
+
+On a multi-user Nix installation, ask your administrator to add these to the daemon configuration if your user cannot set them. A cache hit requires the same `x86_64-linux` package output and locked dependencies as a published build. If that output is not cached, `nix run .` can still build it locally.
+
+To publish from your own repository, create a Cachix cache you control and a write token scoped to that cache. In GitHub's Actions settings, set the repository variable `LEECH_CACHIX_CACHE` to the cache name (not a URL) and the repository secret `CACHIX_AUTH_TOKEN` to the token. Only enable this in a repository where you trust the people who can push to `main` or edit workflows.
+
+The Linux workflow uploads the tested package and its runtime dependencies only after a successful build and scan/Vulkan smoke test on a push to `main` or a manual **Linux** run from `main`. Pull requests, tags and other branches do not publish. Leave the variable unset or remove it to disable publication; when it is set, a missing token or failed upload fails the workflow.
+
 ## Windows preview
 
 Use Windows 10 or 11 on a processor that supports x86-64-v3; AVX2 alone is not sufficient. Extract the Windows zip from [Releases](https://github.com/cyriltovena/leech/releases). Open **Leech.exe** to scan your user profile. If the profile is unavailable, Leech starts on the system drive. The preview is unsigned. If Windows reports a missing VCRUNTIME140.dll, install the [Microsoft Visual C++ x64 runtime](https://aka.ms/vc14/vc_redist.x64.exe).
@@ -86,6 +120,8 @@ Choose **This PC** to see drives, **Folder…** (`Ctrl+O`) to start at the curre
 ```powershell
 .\Leech.exe "D:\Projects"
 ```
+
+**Rescan** checks the current folder and refreshes the scan time and free space. If the folder or drive is unavailable, Leech keeps the current map.
 
 The Windows preview includes the live map, the 3D view, search, filters, worktree inspection and **Show in File Explorer**. It skips reparse points and offline placeholders. The sizes are logical file lengths, so sparse files and hard links can inflate totals. Review files in Explorer. Leech does not delete files on Windows. The map compiles its shaders with the `d3dcompiler_47.dll` that ships with Windows. If that fails, Leech draws flat tiles or hides the 3D control.
 
@@ -120,29 +156,31 @@ Switch to **3D** to follow a large file through its parent folders. Each layer h
 
 ## Git worktrees
 
+On Windows, a **Partial scan** reports how many folders had skipped entries or read errors. Incomplete worktrees keep their scanned sizes on the map and stay out of Git review.
+
 Worktrees are for inspection only. Run Git checks only on repositories you trust. Local checks use cached remote information. The optional GitHub check uses an authenticated `gh` CLI to look up the commit and pull requests on GitHub. Leech does not fetch, push or remove worktrees.
 
 ## Build for Windows
 
-Use Blood 0.0.23 on Linux or macOS to generate the Windows build files.
+Use Blood 0.0.25 on Linux or macOS to generate the Windows build files.
 
 ```sh
 blood pkg fetch
 blood build leech.main --release --emit-ir --target x86_64-pc-windows-msvc -o ir-win
 ```
 
-Copy the Blood distribution license and notices into that directory as shown in the [Windows workflow](.github/workflows/windows.yml). Transfer the directory and checkout to Windows. Run `./tools/windows.ps1` in PowerShell 7 with Clang, LLD and the Visual Studio C++ tools. The script builds the app and tests a scan and two Direct3D frames, one of them in 3D.
+Copy the Blood distribution license and notices into that directory as shown in the [Windows workflow](.github/workflows/windows.yml). Transfer the directory and checkout to Windows. Run `./tools/windows.ps1` in PowerShell 7 with Clang, LLD, llvm-rc and the Visual Studio C++ tools. The script builds the app, checks the version of Leech.exe against updates.blood and tests a scan and two Direct3D frames, one of them in 3D.
 
 The pinned Blood UI has no custom Direct3D shaders. The script applies `tools/blood-ui-windows-materials.patch` to the copy of the UI sources in `ir-win` before it compiles them. The patch is specific to the pinned revision, so review it when you upgrade Blood. A plain `blood build` on Windows skips the patch and draws flat tiles.
 
 ## Build for macOS
 
-Use an Apple silicon Mac with macOS 15 or later, Xcode Command Line Tools 16.3 or later and [Blood](https://blood-lang.org). The project pins Blood 0.0.23 and the UI library revision.
+Use an Apple silicon Mac with macOS 15 or later, Xcode Command Line Tools 16.3 or later and [Blood](https://blood-lang.org). The project pins Blood 0.0.25 and the UI library revision.
 
 ```sh
 git clone https://github.com/cyriltovena/leech.git
 cd leech
-export BLOOD_TOOLCHAIN=0.0.23
+export BLOOD_TOOLCHAIN=0.0.25
 blood pkg fetch
 blood build leech.main --release -o leech
 ./leech "$HOME"
@@ -153,7 +191,7 @@ blood build leech.main --release -o leech
 The package script builds a universal app for Intel and Apple silicon Macs on macOS 15 or later. Run it on Apple silicon.
 
 ```sh
-BLOOD_TOOLCHAIN=0.0.23 ./scripts/package-macos.sh
+BLOOD_TOOLCHAIN=0.0.25 ./scripts/package-macos.sh
 mkdir -p "$HOME/Applications"
 mv -i dist/Leech.app "$HOME/Applications/"
 ```
@@ -163,6 +201,8 @@ For upgrades, quit Leech and replace the previous app in Finder. Press **⌘Spac
 Pass an existing macOS release executable to preserve its architectures and skip compilation, for example `./scripts/package-macos.sh ./leech`. The app is ad hoc signed for local use. Public distribution requires separate signing and notarization for normal Gatekeeper acceptance.
 
 ## Development
+
+On Windows x64 use Blood 0.0.25, Git for Windows, Clang and the Visual Studio C++ tools. Run `blood pkg fetch` first. Windows CI lists tests guarded for other platforms with `blood test --list --tag macos,linux`, then runs `blood test --skip-tag macos --skip-tag linux`. The separate packaged app checks cover junctions and Direct3D.
 
 ```sh
 blood test

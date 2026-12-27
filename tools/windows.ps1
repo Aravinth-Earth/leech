@@ -15,18 +15,77 @@ $patch = [IO.File]::ReadAllText((Resolve-Path tools/blood-ui-windows-materials.p
 $target = [IO.Path]::GetRelativePath($PWD.Path, $ui).Replace('\', '/')
 git -c core.autocrlf=false apply --verbose --directory=$target "$ir/ui.patch"
 if ($LASTEXITCODE -ne 0 -or !(Test-Path "$ui/win/materials.hlsl")) { throw 'The Blood UI patch does not match the staged sources' }
+# Blood's --emit-ir bootstrap writes blood0.res even when the package defines
+# Windows metadata. Keep Leech's version and icon in the linked preview too.
+$version = @(Select-String -Path updates.blood -Pattern '^priv const VERSION: str = "([0-9]+\.[0-9]+\.[0-9]+)"$')
+if ($version.Count -ne 1) { throw 'Expected one Leech version in updates.blood' }
+$version = $version[0].Matches[0].Groups[1].Value + '.0'
+[IO.File]::WriteAllText("$ir/version.rc", @"
+1 ICON "packaging/Leech.ico"
+1 VERSIONINFO
+FILEVERSION $($version.Replace('.', ','))
+PRODUCTVERSION $($version.Replace('.', ','))
+FILETYPE 1
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription", "Leech"
+            VALUE "FileVersion", "$version"
+            VALUE "InternalName", "Leech"
+            VALUE "OriginalFilename", "Leech.exe"
+            VALUE "ProductName", "Leech"
+            VALUE "ProductVersion", "$version"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END
+"@)
+& llvm-rc.exe /FO "$ir/version.res" "$ir/version.rc"
+if ($LASTEXITCODE -ne 0) { throw 'Failed to compile Leech version information' }
+
+# Blood 0.0.25 puts RT_VERSION first after the null header. Keep the manifest and any
+# other resources byte for byte, including the original alignment and language.
+$resources = [IO.File]::ReadAllBytes("$ir/blood0.res")
+# Each header starts with the payload size and header size, then ordinal type and ID.
+if ([BitConverter]::ToUInt32($resources, 0) -ne 0 -or [BitConverter]::ToUInt32($resources, 4) -ne 32 -or
+    [BitConverter]::ToUInt32($resources, 36) -ne 32 -or
+    [BitConverter]::ToUInt32($resources, 40) -ne 0x0010FFFF -or [BitConverter]::ToUInt32($resources, 44) -ne 0x0001FFFF) {
+    throw 'Unexpected Blood resource layout'
+}
+$end = 64 + [BitConverter]::ToUInt32($resources, 32)
+$end += (4 - $end % 4) % 4
+if ($end -eq 64 -or $end -ge $resources.Length) { throw 'Invalid Blood version resource' }
+[IO.File]::WriteAllBytes("$ir/remaining.res", $resources[0..31] + $resources[$end..($resources.Length - 1)])
 # Blood's bootstrap script only links the standard library. Add pkg/ui's Win32 libraries.
 $script = Get-Content "$ir/bootstrap.ps1" -Raw
 $libs = 'd3d12 dxgi dwrite dcomp dwmapi imm32 ole32 oleaut32 shell32 uuid dxguid user32 gdi32'
 $extra = ($libs.Split(' ') | ForEach-Object { "'-l$_'" }) -join ' '
 $marker = 'blood0.res @sysLibs'
 if (!$script.Contains($marker)) { throw 'Unknown Blood link command' }
-$script.Replace($marker, "$marker $extra '-Wl,/subsystem:windows,/entry:mainCRTStartup'") |
+$script.Replace($marker, "version.res remaining.res @sysLibs $extra '-Wl,/subsystem:windows,/entry:mainCRTStartup'") |
     Set-Content "$ir/link.ps1" -Encoding utf8NoBOM
 & "$ir/link.ps1"
 $dist = (New-Item -ItemType Directory -Force dist).FullName
 $exe = Join-Path $dist Leech.exe
 Copy-Item "$ir/blood0.exe" $exe
+Add-Type -AssemblyName System.Drawing
+$icon = [Drawing.Icon]::ExtractAssociatedIcon($exe)
+if (!$icon) { throw 'Missing Leech icon' }
+$icon.Dispose()
+$info = [Diagnostics.FileVersionInfo]::GetVersionInfo($exe)
+$fileVersion = "$($info.FileMajorPart).$($info.FileMinorPart).$($info.FileBuildPart).$($info.FilePrivatePart)"
+$productVersion = "$($info.ProductMajorPart).$($info.ProductMinorPart).$($info.ProductBuildPart).$($info.ProductPrivatePart)"
+if ($info.ProductName -cne 'Leech' -or $info.FileDescription -cne 'Leech' -or
+    $info.InternalName -cne 'Leech' -or $info.OriginalFilename -cne 'Leech.exe' -or
+    $info.FileVersion -cne $version -or $info.ProductVersion -cne $version -or
+    $fileVersion -ne $version -or $productVersion -ne $version) {
+    throw "Unexpected Leech.exe version information: $info"
+}
 Copy-Item LICENSE, README.md, "$ir/THIRD-PARTY-NOTICES.md", "$ir/UNICODE-LICENSE.txt" $dist
 Copy-Item "$ir/LICENSE" "$dist/Blood-LICENSE.txt"
 
@@ -63,6 +122,7 @@ if ($partial -match '(?m)^.*\tnode_modules\s*$' -or $partial -notmatch '(?m)^\s*
     throw 'A skipped subtree must exclude its enclosing cache without hiding the unaffected Rust build or adding a permission failure'
 }
 if ($partial -notmatch '1 linked worktrees') { throw 'Worktree not recognized' }
+if ($partial -notmatch 'Partial scan: 2 folders with skipped entries, 0 with read errors') { throw 'Missing skipped folders' }
 # Cargo aliases belong to the containing directory, not to the volume or the scan root.
 & {
     $sample = Join-Path $ir ("leech-cargo-case-" + [guid]::NewGuid())
@@ -121,7 +181,10 @@ if ((Get-Item "$ir/frame.bgra").Length -lt 1440*900*4) { throw 'Missing offscree
 Invoke-LeechTest '--render 3 3.03 10 180 flow' "$ir/flow.bgra"
 if ((Get-Item "$ir/flow.bgra").Length -lt 1440*900*4) { throw 'Missing 3D frame' }
 
-$app = Start-Process $exe -ArgumentList "`"$sample`"" -PassThru
+# A folder with one small file has no moving tiles to trigger a final redraw.
+$small = (New-Item -ItemType Directory -Path "$sample/Données test").FullName
+[IO.File]::WriteAllBytes("$small/data.bin", [byte[]]::new(1000))
+$app = Start-Process $exe -ArgumentList "`"$small`"" -PassThru
 try {
     if (!$app.WaitForInputIdle(30000)) { throw 'The window did not initialize' }
     $app.Refresh()
@@ -135,7 +198,7 @@ try {
 '@
     $owner = $app.MainWindowHandle
     $window = [Windows.Automation.AutomationElement]::FromHandle($owner)
-    function Wait-LeechButton([string]$Name) {
+    function Wait-LeechElement([string]$Name) {
         $condition = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $Name)
         $timer = [Diagnostics.Stopwatch]::StartNew()
         do {
@@ -145,8 +208,10 @@ try {
         } while ($timer.Elapsed.TotalSeconds -lt 15 -and !$app.HasExited)
         throw "Missing Leech control: $Name"
     }
+    $null = Wait-LeechElement 'Rescan'
+    $null = Wait-LeechElement '1 KB in Données test'
     foreach ($name in @('This PC', 'Folder…')) {
-        $button = Wait-LeechButton $name
+        $button = Wait-LeechElement $name
         $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
         # The modal picker is an owned popup, not necessarily a desktop UIA child.
         $timer = [Diagnostics.Stopwatch]::StartNew()
@@ -163,7 +228,7 @@ try {
             throw "Unexpected popup: $($dialog.Current.ClassName) $($dialog.Current.Name)"
         }
         $dialog.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern).Close()
-        $null = Wait-LeechButton 'Home'
+        $null = Wait-LeechElement 'Home'
         Write-Host "Opened and cancelled $name"
     }
     if (!$app.CloseMainWindow() -or !$app.WaitForExit(15000) -or $app.ExitCode -ne 0) {

@@ -213,7 +213,13 @@ fn time_scan(root: str, now: u32, menu: bool) -> u8 needs { std.sys.Env, std.tas
     if menu && std.os.target_os() == 1 { return save_summary(d) }
     let done = std.perf.now_ns()
     let out = "${count_text(d.files)} files, ${count_text(d.nodes.len())} nodes, ${count_text(d.denied)} private, ${size_text(d.bytes(0))}, ${size_text(d.bloat(0))} bloat in ${d.items.len() - d.trees.len()} items\nread ${(read - start) / 1_000_000} ms, finish ${(done - read) / 1_000_000} ms\n"
-    if std.os.target_os() == 2 { out.push("Sizes are logical file lengths, not estimates of space freed.\n") }
+    if std.os.target_os() == 2 {
+        out.push("Sizes are logical file lengths, not estimates of space freed.\n")
+        if d.nodes[0].incomplete {
+            let unit = if d.skipped == 1 { "folder" } else { "folders" }
+            out.push("Partial scan: ${d.skipped} $unit with skipped entries, ${d.denied} with read errors.\n")
+        }
+    }
     out.push("  ${d.trees.len()} linked worktrees\n")
     for k in KINDS { let s = d.sums[k.ix()]; if s.count > 0 { out.push("  ${size_text(s.bytes)}\t${s.count}\t${k.label()}\n") } }
     try { std.sys.Stdio.write_out(out)? } catch { std.sys.IoError { .. } => return 1 }
@@ -254,7 +260,7 @@ fn window(move app: App, jobs: std.sync.Channel<Job>, results: std.sync.Channel<
     app.liquid = dress(sh)
     app.flow.enabled = dress_flow(sh)
     let scene = ui.Scene.open<Msg>(2048, w, h)
-    app.act(.Rescan)
+    app.start_scan(app.disk.root.clone(), app.disk.now)
     let updates = UpdateFlow { updater: transfusion.Updater.new(update_config()) }
     let more = true
     while more { more = session(mut app, mut updates, mut sh, mut scene, jobs, results) }
@@ -336,6 +342,7 @@ fn turn(mut app: App, mut updates: UpdateFlow, mut sh: ui.Window, mut scene: ui.
         // Merges for at most a third of a frame, so the map stays smooth while the disk pours in.
         if app.reading {
             app.grew(scan.merge_into(mut app.disk, 5_000_000))
+            if !app.reading { scene.invalidate() }
             if std.os.target_os() == 1 && !app.reading && app.whole { let _ = save_summary(app.disk) }
             app.took = ((std.perf.now_ns() - started).to_f64() / 1.0e9).to_f32()
         }

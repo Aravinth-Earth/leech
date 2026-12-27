@@ -1,10 +1,12 @@
 Linux fragment material slots, adapted from Aravinth-Earth’s Leech PR #22 (1d6882b3).
-Based on Blood UI 0d07ddcf89721ce27cff19f8a346029fc0f28937.
+Based on Blood UI 427981f4d5a53da52eaa1f70b75170bd23c2de46 (v0.0.25).
 MIT; see tools/blood-ui.LICENSE for the Blood UI copyright and permission notice.
 
+diff --git a/linux/shell_linux.c b/linux/shell_linux.c
+index f79f072..ee982a9 100644
 --- a/linux/shell_linux.c
 +++ b/linux/shell_linux.c
-@@ -1764,6 +1764,22 @@
+@@ -1767,6 +1767,22 @@ uint64_t blood_linux_font(uint64_t host, uint64_t face, const uint8_t *spec, uin
      return ui_gpu_register_face(s->gpu, (uint32_t)face, spec, spec_len, (uint32_t)(weight > 3u ? 3u : weight)) ? 1u : 0u;
  }
 
@@ -27,7 +29,7 @@ MIT; see tools/blood-ui.LICENSE for the Blood UI copyright and permission notice
  uint64_t blood_linux_image(uint64_t host, uint64_t image, const uint8_t *rgba, uint64_t rgba_len, uint64_t w, uint64_t h) {
      BORROW_SHELL(s, host);
      if (!s || !s->gpu || image > UINT32_MAX || w > UINT32_MAX || h > UINT32_MAX) return 0;
-@@ -2492,6 +2508,11 @@
+@@ -2506,6 +2522,11 @@ uint64_t blood_linux_font(uint64_t host, uint64_t face, const uint8_t *spec, uin
      return 0;
  }
 
@@ -39,9 +41,11 @@ MIT; see tools/blood-ui.LICENSE for the Blood UI copyright and permission notice
  uint64_t blood_linux_image(uint64_t host, uint64_t image, const uint8_t *rgba, uint64_t rgba_len, uint64_t w, uint64_t h) {
      (void)host; (void)image; (void)rgba; (void)rgba_len; (void)w; (void)h;
      errno = ENOSYS;
+diff --git a/linux/ui_linux.h b/linux/ui_linux.h
+index 90f19c7..2c2732e 100644
 --- a/linux/ui_linux.h
 +++ b/linux/ui_linux.h
-@@ -238,6 +238,8 @@
+@@ -243,6 +243,8 @@ uint64_t ui_gpu_render_scene(
  // before caller glyphs within each layer and draw band. Consumed even on early return.
  void     ui_gpu_set_icon_run_prefix(UiGpu *g, uint32_t count);
  bool     ui_gpu_register_face(UiGpu *g, uint32_t face, const uint8_t *spec, uint64_t spec_len, uint32_t weight);
@@ -50,10 +54,12 @@ MIT; see tools/blood-ui.LICENSE for the Blood UI copyright and permission notice
  uint32_t ui_gpu_upload_image(UiGpu *g, uint32_t image, const uint8_t *rgba, uint64_t len, uint32_t w, uint32_t h);
  void     ui_gpu_release_image(UiGpu *g, uint32_t image);
  // Headless only: the last frame as an 8-bit straight-alpha sRGB PNG.
+diff --git a/linux/wgpu_linux.c b/linux/wgpu_linux.c
+index b689959..95d6fbf 100644
 --- a/linux/wgpu_linux.c
 +++ b/linux/wgpu_linux.c
-@@ -52,6 +52,8 @@
- #define MAX_IMAGE_INSTS 1024u
+@@ -52,6 +52,8 @@ _Static_assert(MAX_CLIPS == UI_CLIP_CAP, "MAX_CLIPS must match ui_clips.h UI_CLI
+ #define INITIAL_IMAGE_INSTS 1024u
  // Image ids are 1..MAX_IMAGES; 0 names none.
  #define MAX_IMAGES      256u
 +// The portable quad encoder writes 64 + slot, as on Metal.
@@ -61,7 +67,7 @@ MIT; see tools/blood-ui.LICENSE for the Blood UI copyright and permission notice
 
  // One uploaded image: its texture and the bind group image_fs reads it through. Releasing them
  // while a submitted frame still reads them is safe: wgpu keeps a resource alive for its work.
-@@ -101,6 +103,7 @@
+@@ -101,6 +103,7 @@ struct UiGpu {
      WGPUPipelineLayout  frame_pl;
      WGPUPipelineLayout  image_pl;
      WGPURenderPipeline  quad_pso;
@@ -69,7 +75,7 @@ MIT; see tools/blood-ui.LICENSE for the Blood UI copyright and permission notice
      WGPURenderPipeline  vibrancy_pso;
      WGPURenderPipeline  glyph_pso;
      WGPURenderPipeline  stroke_pso;
-@@ -273,19 +276,19 @@
+@@ -274,19 +277,19 @@ static void on_map(WGPUMapAsyncStatus st, WGPUStringView msg, void *u1, void *u2
      map_wait_release(w);
  }
 
@@ -92,7 +98,7 @@ MIT; see tools/blood-ui.LICENSE for the Blood UI copyright and permission notice
      desc.vertex.entryPoint = sv(vs);
      desc.primitive.topology = WGPUPrimitiveTopology_TriangleList;
      desc.primitive.cullMode = WGPUCullMode_None;
-@@ -296,12 +299,12 @@
+@@ -297,12 +300,12 @@ static WGPURenderPipeline make_pso_with_blend(UiGpu *g, WGPUPipelineLayout pl, c
  }
 
  // Standard pipelines blend premultiplied source-over, as metal_mac.m's do.
@@ -107,12 +113,10 @@ MIT; see tools/blood-ui.LICENSE for the Blood UI copyright and permission notice
  }
 
  static WGPUBuffer make_buffer(UiGpu *g, WGPUBufferUsage usage, uint64_t size) {
-@@ -411,6 +414,45 @@
-     wgpuDevicePopErrorScope(g->device, pop);
-     wgpuDevicePopErrorScope(g->device, pop);
+@@ -414,6 +417,45 @@ static void pop_scopes(UiGpu *g, bool *failed) {
      if (is_device_lost(g)) *failed = true;
-+}
-+
+ }
+
 +// Compile the fragment against the same quad vertex stage, resources and blend as quad_fs.
 +// wgpu-native returns invalid handles on errors; check the pinned backend's error scopes
 +// before using them. A failed replacement leaves the former slot unchanged.
@@ -150,10 +154,12 @@ MIT; see tools/blood-ui.LICENSE for the Blood UI copyright and permission notice
 +    if (*target) wgpuRenderPipelineRelease(*target);
 +    *target = pipeline;
 +    return true;
- }
-
++}
++
  // wgpu returns a non-null invalid encoder handle on OOM or device loss; check its error scopes
-@@ -531,12 +573,12 @@
+ // before recording or finishing so invalid encoders are never passed to wgpuCommandEncoderFinish.
+ static WGPUCommandEncoder create_encoder_checked(UiGpu *g) {
+@@ -532,12 +574,12 @@ static bool make_pipelines(UiGpu *g) {
          .color = { .operation = WGPUBlendOperation_Add, .srcFactor = WGPUBlendFactor_Zero, .dstFactor = WGPUBlendFactor_OneMinusSrcAlpha },
          .alpha = { .operation = WGPUBlendOperation_Add, .srcFactor = WGPUBlendFactor_Zero, .dstFactor = WGPUBlendFactor_OneMinusSrcAlpha },
      };
@@ -172,7 +178,7 @@ MIT; see tools/blood-ui.LICENSE for the Blood UI copyright and permission notice
      return g->tri_pso && g->quad_pso && g->vibrancy_pso && g->glyph_pso && g->stroke_pso && g->image_pso;
  }
 
-@@ -1019,17 +1061,23 @@
+@@ -1053,17 +1095,23 @@ static void draw(WGPURenderPassEncoder rp, WGPURenderPipeline pso, uint32_t firs
      wgpuRenderPassEncoderDraw(rp, 6, count, 0, first);
  }
 
@@ -203,7 +209,7 @@ MIT; see tools/blood-ui.LICENSE for the Blood UI copyright and permission notice
          i = j;
      }
  }
-@@ -1959,6 +2007,9 @@
+@@ -2001,6 +2049,9 @@ void ui_gpu_destroy(UiGpu *g) {
      WGPURenderPipeline psos[5] = { g->quad_pso, g->vibrancy_pso, g->glyph_pso, g->stroke_pso, g->image_pso };
      for (int i = 0; i < 5; i++) if (psos[i]) wgpuRenderPipelineRelease(psos[i]);
      if (g->image_pl) wgpuPipelineLayoutRelease(g->image_pl);
