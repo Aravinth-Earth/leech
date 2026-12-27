@@ -9,3 +9,4 @@ Terminal=false
 Categories=System;Filesystem;
 MimeType=inode/directory;
 Keywords=disk;storage;space;cleanup;bloat;usage;
+StartupWMClass=leech
